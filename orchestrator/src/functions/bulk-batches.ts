@@ -1,6 +1,6 @@
 // Every 5 minutes: each bulk branch's PR into main (src/bulk.ts). It opens a draft once a
-// sub-ticket has merged into the branch, marks it ready and hands the parent to Oscar once every
-// sub-ticket is closed, and when Oscar merges it, deletes the branch and closes the parent. A PR
+// sub-ticket has merged into the branch, marks it ready and hands the parent to Oscar, in Linear's
+// In Review, once every sub-ticket is closed, and when Oscar merges it, deletes the branch and closes the parent. A PR
 // closed without merging abandons the batch: the branch goes, and the parent waits on Oscar. A
 // branch nothing merged into goes once every sub-ticket is closed.
 // Its neighbours: run-ticket.ts places sub-tickets' runs on the branch, and the merge task merges
@@ -11,7 +11,7 @@ import { getFactoryState } from "../db/index.ts";
 import { aheadBy, branchesWithPrefix, branchSha, deleteBranch, latestPr, markReady, openOrFindPr } from "../github.ts";
 import { inngest } from "../inngest.ts";
 import { HUMAN_NEEDED_LABEL } from "../labels.ts";
-import { applyLabels, closeTicket, comment, openSubTickets, ticketByIdentifier } from "../linear.ts";
+import { applyLabels, closeTicket, comment, moveToReview, openSubTickets, ticketByIdentifier } from "../linear.ts";
 import { linearComment, markForGithub, mayStartRuns, prRef } from "../logic.ts";
 
 export const bulkBatches = inngest.createFunction(
@@ -73,6 +73,9 @@ export const bulkBatches = inngest.createFunction(
           notes,
           closeOut: closeOut ? live.map((r) => prRef(r.pr!.url)) : null,
           waits: abandoned.length > 0 || steps.some((r) => r.next === "mark-ready"),
+          // The batch's PR waits only on Oscar's review. Absent from a step that ran before this
+          // field existed, which reads as false: the parent just isn't moved.
+          readyForReview: abandoned.length === 0 && steps.some((r) => r.next === "mark-ready"),
           summary: `${identifier}: ${steps.map((r) => `${r.repo} ${r.next}`).join(", ")}.`,
         };
       });
@@ -89,8 +92,9 @@ export const bulkBatches = inngest.createFunction(
           return;
         }
         if (!acted.notes.length) return;
-        await comment(acted.parentId, linearComment(`${acted.notes.join("\n\n")}${acted.waits ? "\n\nWaiting on Oscar." : ""}`, null));
+        await comment(acted.parentId, linearComment(`${acted.notes.join("\n\n")}${acted.readyForReview === true ? "\n\nWaiting on Oscar's review: moved to In Review." : acted.waits ? "\n\nWaiting on Oscar." : ""}`, null));
         if (acted.waits) await applyLabels(acted.parentId, { add: [HUMAN_NEEDED_LABEL], remove: [] });
+        if (acted.readyForReview === true) await moveToReview(acted.parentId);
       });
       swept.push(acted.summary);
     }

@@ -9,6 +9,7 @@
 //        ├─ succeeded, and the task names a next one ──▶ oscar-factory:<next>   (queued again)
 //        ├─ succeeded, and the task says done ─────────▶ no factory label       (nothing waits)
 //        ├─ the factory stopped it (`fac stop`) ───────▶ oscar-factory:<task>   (requeued: in-progress off only)
+//        ├─ succeeded, and the PRs wait on Oscar's review ▶ oscar-factory:human-needed + Linear's In Review
 //        └─ otherwise ─────────────────────────────────▶ oscar-factory:human-needed
 //
 // The task label stays on through the run so Linear shows which stage the ticket is in; pick-up-tickets
@@ -24,10 +25,11 @@ import { HUMAN_NEEDED_LABEL, IN_PROGRESS_LABEL, taskLabel } from "./labels.ts";
 export type LabelChange = { add: string[]; remove: string[] };
 
 /**
- * What comes after a run: a task to hand off to, `human` to wait on Oscar, or `done` when the
- * ticket's work is finished and nothing waits on anyone.
+ * What comes after a run: a task to hand off to, `human` to wait on Oscar, `human-review` to wait
+ * on Oscar to review PRs that only need him before they merge (the ticket moves to In Review as
+ * well), or `done` when the ticket's work is finished and nothing waits on anyone.
  */
-export type Next = TaskName | "human" | "done";
+export type Next = TaskName | "human" | "human-review" | "done";
 
 /** How a run ended, as the labels see it. */
 export type RunEnd = {
@@ -70,6 +72,6 @@ export function requeued(task: TaskName): LabelChange {
 export function finished(task: TaskName, end: RunEnd): LabelChange {
   const next = nextTask(end);
   const remove = next === task ? [IN_PROGRESS_LABEL] : [IN_PROGRESS_LABEL, taskLabel(task)];
-  const add = next === "done" ? [] : next === "human" ? [HUMAN_NEEDED_LABEL] : [taskLabel(next)];
+  const add = next === "done" ? [] : next === "human" || next === "human-review" ? [HUMAN_NEEDED_LABEL] : [taskLabel(next)];
   return { add, remove };
 }
