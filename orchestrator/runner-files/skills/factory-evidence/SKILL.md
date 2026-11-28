@@ -16,7 +16,7 @@ A change that is invisible in the UI (an API-only change, a refactor) needs none
 
 Capture each screen or flow from step 1 as `factory-capture` says.
 
-Use the same viewport, user and data you will use for the _after_, so the pair differs only by the change. Save each file in the evidence directory under a name that pairs it with its _after_: `before-<slug>.png` / `after-<slug>.png`, or `before-<slug>.mp4` / `after-<slug>.mp4`.
+Use the same viewport, user, data and subtitles you will use for the _after_, so the pair differs only by the change. Only the last subtitle, the result, differs: "Bug: two invoices created" in the _before_, "Fixed: one invoice created" in the _after_. Save each file in the evidence directory under a name that pairs it with its _after_: `before-<slug>.png` / `after-<slug>.png`, or `before-<slug>.mp4` / `after-<slug>.mp4`.
 
 When a _before_ cannot exist (a brand-new page or flow), skip it.
 
