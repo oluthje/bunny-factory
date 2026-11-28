@@ -1,6 +1,6 @@
 # QA tasks: design
 
-Agreed 2026-11-25; nothing is built yet. Two new tasks, `qa-plan` and `qa`, find defects in a branch before it ships and end in a QA verdict: go, go with caveats or no-go. Terms are in [glossary.md](glossary.md) once the entries under [Glossary](#glossary) are added.
+Agreed 2026-11-25 and built; defects became Bug tickets on 2026-11-28. Two new tasks, `qa-plan` and `qa`, find defects in a branch before it ships and end in a QA verdict: go, go with caveats or no-go. Terms are in [glossary.md](glossary.md) once the entries under [Glossary](#glossary) are added.
 
 ## The shape
 
@@ -18,7 +18,8 @@ qa-plan run ── revises what Oscar asked; files each accepted QA scope as a s
         │      already labelled oscar-factory:qa; the rest stay proposals
         ▼
 qa runs, in parallel up to FACTORY_MAX_RUNS, one per QA scope
-  each posts a coverage summary and one comment per defect on its own sub-ticket
+  each files its new defects as Bug tickets, comments on the known ones it met,
+  and posts a coverage summary on its own sub-ticket
         │
         ▼
 QA verdict ── a sweep posts it on the qa-plan ticket once every filed QA scope has finished
@@ -31,7 +32,7 @@ Oscar does the partitioning: `qa-plan` proposes, he accepts, edits or drops. He 
 - **Branch.** A `**Branch:** <name>` line in the ticket's description; `main` when absent. `qa-plan` copies it into every QA scope it files. A release candidate is a branch like any other.
 - **Focus.** The rest of the description, in Oscar's words. It always comes first.
 - **Release changes.** `prepare` computes `production..<branch>` in every repo: commits, PRs and their linked tickets. It steers attention (which areas get QA scopes, where the code hunt starts), never what is tested. An empty diff, as on `production` itself, means a whole-area run.
-- **Known defects.** `prepare` gathers open bug tickets and the defects earlier QA runs posted, each with its Steps, Expected and Actual, and a reference: `REC-201 #4` for defect 4 on REC-201, or the bug ticket's id. See [Duplicates](#duplicates).
+- **Known defects.** `prepare` gathers every open Bug ticket in the team and every one completed in the last 60 days, with no cap (the team has 250+ open). Too many for the prompt: their descriptions go to the runner as `~/run/known-defects.md`, and the prompt carries an index (id, state, title) and says to grep the file. See [Duplicates](#duplicates).
 - **Runner gaps.** Both prompts carry the list (below), filled from `factory-stack`'s "Runner gaps" section by a placeholder so it lives in one place.
 
 ## `qa-plan`
@@ -40,6 +41,7 @@ Oscar does the partitioning: `qa-plan` proposes, he accepts, edits or drops. He 
 - **Partitions by product area**, using the release changes to decide where depth goes. Every flow belongs to exactly one QA scope.
 - **One flow, one thing to check**, marked `(UI)` or `(API)`: anything a user can do in the app is UI. Riskiest first, since the tail is what a `qa` run leaves unreached.
 - **Sized to one `qa` run**: 8 minutes a UI flow, 4 an API flow, at most 64 a QA scope (about 8 UI flows) of qa's 90 (`tasks/qa/scope.ts`). The structured pass refuses a bigger proposed one, or one with unmarked flows; an accepted one stays as Oscar accepted it. An area too big for one run is split along its screens or features.
+- **Knows what other plans cover.** Before the run, the orchestrator gathers the open QA scopes, with their flows, that other `qa-plan` tickets filed on the same branch, and the prompt lists them as **Already covered**: the runner has no Linear access to read them itself.
 - **Leaves out what only a runner gap would test.** A flow that sits entirely behind one is not proposed; it goes in the comment's **Needs a human** section, which the QA verdict repeats.
 - **First run:** posts the proposals and waits on Oscar (`next: "human"`).
 - **A later run:** reads Oscar's reply to the last proposals. Its structured pass returns the accepted QA scopes; the orchestrator files each as a sub-ticket of the `qa-plan` ticket, labelled `oscar-factory:qa`. QA scopes Oscar didn't mention stay proposals. The comment lists the filed QA scopes first, a linked line each, then the ones still proposed. While any is still proposed the run waits on Oscar; once none is, it ends `next: "done"`. The loop cap (5 runs) bounds the back-and-forth.
@@ -76,31 +78,23 @@ A QA scope's description, proposed or filed:
 - **No evidence, no defect.** A suspect that never reproduces goes in the summary's folded **Suspects, not reproduced** list, not in a comment of its own.
 - **Runner gaps are never defects.** A flow stopped by one is blocked.
 - **Known defects are matched, not reported again.** See [Duplicates](#duplicates).
-- Ends waiting on Oscar (`next: "human"`).
+- A run that succeeds ends done (`next: "done"`): its tickets are the result, and Oscar works them like any other Bug ticket. One that fails or times out waits on Oscar.
 
 ### What a `qa` run posts
 
-The runner never holds the Linear key: the run writes its evidence files and a findings file, the structured pass returns `{ flows, defects }` (zod-checked, retried up to 2 times), and the orchestrator uploads the evidence (`src/evidence.ts`) and posts.
+The runner never holds the Linear key: the run writes its evidence files and a findings file, the structured pass returns `{ flows, defects, suspects }` (zod-checked, retried up to 2 times), and the orchestrator uploads the evidence (`src/evidence.ts`), files and posts.
 
-**The coverage summary**, one comment: a row per flow, every result linked to its evidence, the passing evidence folded.
+**One Bug ticket per new defect**, unassigned, with no parent, related to the QA scope:
 
-| Flow | Result |
-|---|---|
-| Guest checkout, card | ✅ Passed |
-| Coupon then plan change | ❌ QA-4 (links to the defect's comment) |
-| Refund a paid invoice | ❌ Known: REC-201 #4, still reproduces |
-| Pay with a third-party gateway | ⛔ Blocked: third-party APIs unreachable |
-| ... | ⏭ Not reached (time) |
-
-When the QA scope covers the UI and the run left UI flows unwalked, a line under the head says how many: `⚠️ **UI not covered:** none of the 8 UI flows was walked.` The QA verdict lists it under **Needs a human**. The commits tested go under the table, one SHA per repo. "Not reached" keeps a short run honest, and tells `qa-plan` its QA scopes are too big.
-
-**One comment per defect:**
+- **Priority from severity:** Blocker → Urgent, High → High, Medium → Medium, Low → Low. Severity *is* the priority from then on: Oscar regrades a defect by changing it.
+- **Labels:** `Bug`, plus the labels the structured pass chose from the team's label rules, read from Linear's label and label-group descriptions as the `linear-labels` skill reads them: Area exactly one, Surface (UI, API, Portal) all that apply, and any ungrouped label whose description fits. The orchestrator checks the choice against the rules.
+- **The description**, as in [REC-8999](https://linear.app/bunnyinc/issue/REC-8999):
 
 ```markdown
-**QA-4 · High · Invoices › Refunds**
-Refunding a paid invoice twice creates two credit notes
+Found by QA of `production` in [REC-8927](…) · High · Invoices › Refunds
 
 **Steps**
+
 1. Log in as the seeded admin, open invoice INV-0012 (paid)
 2. Click Refund, confirm; click Refund again before the modal closes
 
@@ -112,11 +106,25 @@ Refunding a paid invoice twice creates two credit notes
 **Reproduced:** 3/3
 
 +++ Agent notes
+
 spec output, console errors, network log excerpt
+
 +++
 ```
 
 A contract mismatch (the developer docs say one thing, the API does another) is a defect; it says which side looks wrong.
+
+**The coverage summary**, one comment on the QA scope: a row per flow, every result linked to its evidence or its ticket, the passing evidence folded. The head counts new defects and known ones apart: `8 flows · 4 passed · 2 new · 1 known still reproduce · 1 blocked · 0 not reached`.
+
+| Flow | Result |
+|---|---|
+| Guest checkout, card | ✅ Passed |
+| Coupon then plan change | ❌ New: REC-9001 (High) |
+| Refund a paid invoice | ❌ Known: REC-201, still reproduces (High) |
+| Pay with a third-party gateway | ⛔ Blocked: third-party APIs unreachable |
+| ... | ⏭ Not reached (time) |
+
+When the QA scope covers the UI and the run left UI flows unwalked, a line under the head says how many: `⚠️ **UI not covered:** none of the 8 UI flows was walked.` The QA verdict lists it under **Needs a human**. The commits tested go under the table, one SHA per repo. "Not reached" keeps a short run honest, and tells `qa-plan` its QA scopes are too big.
 
 ### Evidence
 
@@ -132,10 +140,15 @@ Screenshots are cheap, so every pass gets one; videos only for defects and suspe
 
 ### Duplicates
 
-- **Matched by behaviour.** The agent compares each defect with the known defects: the same steps and the same wrong result. Never by code location, which moves between commits.
-- **A match is a reply, not a new comment.** The structured pass returns `knownAs: "REC-201 #4"`; the orchestrator replies in that defect's thread (or on the bug ticket) with "Still reproduces on `<sha>`" and the fresh evidence. The coverage row reads ❌ Known: REC-201 #4.
-- **A known defect whose flow now passes** gets a "No longer reproduces on `<sha>`" reply, with its passing evidence.
-- **Between parallel QA scopes**, which can't see each other, Oscar marks the rare duplicate with a reply in its thread, `Duplicate of REC-201 #4`. The QA verdict counts the pair once, at the higher severity of the two after regrades.
+The review of the first runs ([REC-8910](https://linear.app/bunnyinc/issue/REC-8910), [REC-8919](https://linear.app/bunnyinc/issue/REC-8919)) found 10 of 88 defects were duplicates the runs missed: the Escape bug filed five times across parallel QA scopes, older open bugs past the 100 the runs were shown, and regressions of done tickets the runs never saw.
+
+- **Matched by behaviour.** The agent compares each defect with the known defects: the same steps and the same wrong result. Never by area (a feature or docs ticket in the same area isn't a match) or code location, which moves between commits.
+- **A match to an open Bug ticket is a comment on it**, not a new ticket: "Reproduced on `<branch>` (`<shas>`)", the QA scope, the run's severity and the fresh evidence. The ticket is related to the QA scope. The coverage row reads ❌ Known: REC-201.
+- **A match to a done Bug ticket is a regression:** a new ticket titled `Regression: …`, related to the done one, whose first line names it. The done ticket is never reopened.
+- **A known ticket that bundles several defects** is matched item by item: the structured pass names the item (`knownItem`). A whole-ticket "no longer reproduces" needs every item walked.
+- **An open known defect whose flow now passes** gets a "No longer reproduces on `<branch>`" comment, fixed or not reproduced, with its passing evidence. Nothing is closed. A flow a runner gap stopped is blocked, never "no longer reproduces".
+- **Between parallel QA scopes**, which can't see each other: just before filing, the orchestrator lists the Bug tickets created since the run started. When there are any, it resumes the session once more (`Prepared.followUp`) and asks, for each defect it would file, whether it is the same behaviour as one of them. A match becomes a comment on that ticket. If that check fails, the defects are filed anyway and the report says they may be duplicates.
+- **What's left** Oscar marks a duplicate in Linear, as with any ticket. The QA verdict counts the pair once, at the graver severity.
 
 ### Severity
 
@@ -148,10 +161,13 @@ Screenshots are cheap, so every pass gets one; videos only for defects and suspe
 
 ## The QA verdict
 
-A sweep (the pattern of `bulk-batches`) notices when every filed QA scope of a `qa-plan` ticket has finished, and posts the QA verdict there:
+A watch on the `qa-plan` ticket notices when every filed QA scope has finished, and posts the QA verdict there. Linear's webhook tells it when a QA scope changes, or a ticket related to one does: a defect ticket's priority or state.
 
-- **The verdict, by rule, not by an agent:** no-go on any Blocker; go with caveats on any High; otherwise go. Oscar overrules it by regrading a defect: a reply in the defect comment's thread, `Regrade: <severity>`, with the reason after it. The sweep reads the latest regrade in each thread, Oscar's only, in place of the run's severity. A regrade after the QA verdict is posted makes the sweep post it again.
+- **The defects are tickets:** those each QA scope's last coverage names, the ones it filed and the known ones that reproduced.
+- **The verdict, by rule, not by an agent:** no-go on any Blocker, go with caveats on any High, otherwise go. Each ticket's severity is its Linear priority now, so Oscar overrules the verdict by changing a priority. A change posts the verdict again.
+- **Each defect once.** A Canceled ticket doesn't count. A ticket marked a duplicate counts with the one it duplicates, at the graver severity: the coupon bug filed as [REC-8981](https://linear.app/bunnyinc/issue/REC-8981) (Blocker) and [REC-8969](https://linear.app/bunnyinc/issue/REC-8969) (High), both duplicates of [REC-8176](https://linear.app/bunnyinc/issue/REC-8176), is one Blocker. A ticket two QA scopes hit is one defect.
 - A table per QA scope: passed, defects by severity, blocked, not reached.
+- The Blockers and Highs, with their titles.
 - The commits tested.
 - **Needs a human:** what `qa-plan` left out and every blocked flow.
 
