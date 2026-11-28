@@ -10,7 +10,7 @@ import type http from "node:http";
 import { LinearWebhookClient } from "@linear/sdk/webhooks";
 import { config } from "./config.ts";
 import { inngest, LINEAR_CHANGED, SUB_TICKET_CHANGED } from "./inngest.ts";
-import { ticketFamilies, ticketParent } from "./linear.ts";
+import { familyParents, ticketParent } from "./linear.ts";
 import { TASKS, type TaskName } from "./tasks.ts";
 
 /**
@@ -43,9 +43,18 @@ export function linearWebhookHandler(): ((req: http.IncomingMessage, res: http.S
  * ticket related to one), or the ticket a comment is on (the payload doesn't say whether that one has
  * a parent). Null for anything else.
  */
-export function changedTicket(payload: { type: string; data: unknown }): { ticketId: string; kind: "issue" | "comment" } | null {
-  const data = (payload.data ?? {}) as { id?: string; issueId?: string | null };
-  if (payload.type === "Issue") return data.id ? { ticketId: data.id, kind: "issue" } : null;
+/** A changed ticket, and whether the change was to the ticket itself or a comment on it. */
+export type ChangedTicket = { ticketId: string; kind: "issue" | "comment" };
+
+export function changedTicket(payload: { type: string; data: unknown; updatedFrom?: unknown }): ChangedTicket | null {
+  const data = (payload.data ?? {}) as { id?: string; parentId?: string | null; issueId?: string | null };
+  if (payload.type === "Issue") {
+    // A top-level ticket matters only as a related one, through its priority or state: asking
+    // Linear about every other change to every ticket in the team would be one request each.
+    const from = (payload.updatedFrom ?? {}) as Record<string, unknown>;
+    const rated = "priority" in from || "stateId" in from;
+    return data.id && (data.parentId || rated) ? { ticketId: data.id, kind: "issue" } : null;
+  }
   if (payload.type === "Comment") return data.issueId ? { ticketId: data.issueId, kind: "comment" } : null;
   return null;
 }
@@ -66,9 +75,9 @@ export function watchersOf(labels: readonly string[]): TaskName[] {
  * for a change to the ticket itself, the family of each ticket it's related to. A comment counts
  * only on a sub-ticket: what's said on a related ticket doesn't change the family.
  */
-async function tellWatchers(changed: { ticketId: string; kind: "issue" | "comment" } | null): Promise<void> {
+async function tellWatchers(changed: ChangedTicket | null): Promise<void> {
   if (!changed || !WATCHERS.length) return;
-  const parents = changed.kind === "issue" ? await ticketFamilies(changed.ticketId) : [await ticketParent(changed.ticketId)].filter((p) => p !== null);
+  const parents = changed.kind === "issue" ? await familyParents(changed.ticketId) : [await ticketParent(changed.ticketId)].filter((p) => p !== null);
   for (const parent of parents) {
     for (const task of watchersOf(parent.labels)) {
       await inngest.send({ name: SUB_TICKET_CHANGED, data: { task, parent: { id: parent.id, identifier: parent.identifier } } });

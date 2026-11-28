@@ -74,6 +74,10 @@ const MCP_CONFIG = {
 
 const runDirFor = (runId: string) => path.join(config.dataDir, "runs", runId);
 
+/** A file on the runner as text, empty when it isn't there. */
+const readRunnerFile = async (id: string, remote: string): Promise<string> =>
+  (await (await getSandbox(id)).fs.downloadFile(remote).catch(() => Buffer.from(""))).toString("utf8");
+
 type RunRequested = { runId: string; ticket: Ticket; task: TaskName };
 
 /** Only the task's skills reach the runner: tar them from runner-files/skills/. */
@@ -403,9 +407,7 @@ export const runTicket = inngest.createFunction(
       // asked once more before the runner is gone.
       let followUp: { structured: string; passError: string | null } | null = null;
       if (runPass && passError === null && prepared.followUp) {
-        const output = await step.run("read-pass-output", async () =>
-          (await (await getSandbox(id)).fs.downloadFile(PASS_OUT).catch(() => Buffer.from(""))).toString("utf8"),
-        );
+        const output = await step.run("read-pass-output", () => readRunnerFile(id, PASS_OUT));
         const asked = await prepared.followUp.ask(output);
         if (asked) {
           await step.run("upload-follow-up", async () => {
@@ -415,7 +417,7 @@ export const runTicket = inngest.createFunction(
           });
           const error = await structuredPass(asked, { name: "follow-up", prompt: FOLLOW_UP_PROMPT, schema: FOLLOW_UP_SCHEMA, out: FOLLOW_UP_OUT });
           const structured = await step.run("read-follow-up-output", async () => {
-            const text = (await (await getSandbox(id)).fs.downloadFile(FOLLOW_UP_OUT).catch(() => Buffer.from(""))).toString("utf8");
+            const text = await readRunnerFile(id, FOLLOW_UP_OUT);
             fs.writeFileSync(path.join(localDir, path.basename(FOLLOW_UP_OUT)), text);
             return text;
           });

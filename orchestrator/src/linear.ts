@@ -224,7 +224,7 @@ type FamilyParent = { id: string; identifier: string; labels: { nodes: { name: s
  * The parents of the families a ticket belongs to: its own parent, and the parent of each ticket
  * it's related to (either way round), each with its labels by name. Up to 50 relations each way.
  */
-export async function ticketFamilies(ticketId: string): Promise<{ id: string; identifier: string; labels: string[] }[]> {
+export async function familyParents(ticketId: string): Promise<{ id: string; identifier: string; labels: string[] }[]> {
   const data = await linear().client.request<
     {
       issue: {
@@ -391,14 +391,19 @@ export async function openTicketsWithLabel(label: string, first: number): Promis
 }
 
 /**
- * Relates two tickets (Linear's "related", which shows on both). Not idempotent: Linear refuses a
- * second identical relation, so call it in a step of its own; a refusal for that reason is fine.
+ * Relates two tickets (Linear's "related", which shows on both). Linear refuses a relation that
+ * exists already, so a refusal is returned, not thrown. Call it in a step of its own.
  */
-export async function relateTickets(issueId: string, relatedIssueId: string): Promise<void> {
-  await linear().client.request<{ issueRelationCreate: { success: boolean } }, { input: { issueId: string; relatedIssueId: string; type: string } }>(
-    `mutation($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }`,
-    { input: { issueId, relatedIssueId, type: "related" } },
-  );
+export async function relateTickets(issueId: string, relatedIssueId: string): Promise<{ related: true } | { related: false; error: string }> {
+  return linear()
+    .client.request<{ issueRelationCreate: { success: boolean } }, { input: { issueId: string; relatedIssueId: string; type: string } }>(
+      `mutation($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }`,
+      { input: { issueId, relatedIssueId, type: "related" } },
+    )
+    .then(
+      () => ({ related: true as const }),
+      (err: Error) => ({ related: false as const, error: err.message }),
+    );
 }
 
 /** A team label as the labelling rules read it: its description, and its group's. */
@@ -412,32 +417,48 @@ export type TeamLabel = {
   groupType: "singleSelect" | "multiSelect" | null;
 };
 
-/** Every label in the team (and workspace labels), groups included, without retired or archived ones. */
+/**
+ * Every label in the team (and workspace labels), groups included, without retired or archived
+ * ones. `retiredAt` is newer than this SDK's schema: if Linear refuses it, the labels are read
+ * without it, retired ones included.
+ */
 export async function teamLabels(): Promise<TeamLabel[]> {
-  type Node = { name: string; description: string | null; isGroup: boolean; retiredAt: string | null; parent: { name: string } | null };
-  const out: Node[] = [];
-  let after: string | null = null;
-  do {
-    const data: { issueLabels: { nodes: Node[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await linear().client.request(
-      `query($team: String!, $after: String) {
-        issueLabels(first: 250, after: $after, filter: { or: [{ team: { key: { eq: $team } } }, { team: { null: true } }] }) {
-          nodes { name description isGroup retiredAt parent { name } }
-          pageInfo { hasNextPage endCursor }
-        }
-      }`,
-      { team: config.linearTeam, after },
-    );
-    out.push(...data.issueLabels.nodes);
-    after = data.issueLabels.pageInfo.hasNextPage ? data.issueLabels.pageInfo.endCursor : null;
-  } while (after);
-  const live = out.filter((l) => !l.retiredAt);
-  // Linear's group type isn't in the public schema: a group whose description says "Pick all that
-  // apply" is multi-select, as Surface is; every other group takes one, as Area and Type do.
-  const groupType = (l: Node): TeamLabel["groupType"] => (!l.isGroup ? null : /pick all that apply/i.test(l.description ?? "") ? "multiSelect" : "singleSelect");
-  return live.map((l) => ({ name: l.name, description: l.description, group: l.parent?.name ?? null, isGroup: l.isGroup, groupType: groupType(l) }));
+  type Node = { name: string; description: string | null; isGroup: boolean; groupType: string | null; retiredAt?: string | null; parent: { name: string } | null };
+  const read = async (fields: string): Promise<Node[]> => {
+    const out: Node[] = [];
+    let after: string | null = null;
+    do {
+      const data: { issueLabels: { nodes: Node[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await linear().client.request(
+        `query($team: String!, $after: String) {
+          issueLabels(first: 250, after: $after, filter: { or: [{ team: { key: { eq: $team } } }, { team: { null: true } }] }) {
+            nodes { ${fields} }
+            pageInfo { hasNextPage endCursor }
+          }
+        }`,
+        { team: config.linearTeam, after },
+      );
+      out.push(...data.issueLabels.nodes);
+      after = data.issueLabels.pageInfo.hasNextPage ? data.issueLabels.pageInfo.endCursor : null;
+    } while (after);
+    return out;
+  };
+  const fields = "name description isGroup groupType parent { name }";
+  const nodes = await read(`${fields} retiredAt`).catch((err: Error) => {
+    console.warn(`Reading labels without retiredAt: ${err.message}`);
+    return read(fields);
+  });
+  return nodes
+    .filter((l) => !l.retiredAt)
+    .map((l) => ({
+      name: l.name,
+      description: l.description,
+      group: l.parent?.name ?? null,
+      isGroup: l.isGroup,
+      groupType: !l.isGroup ? null : l.groupType === "multiSelect" ? "multiSelect" : "singleSelect",
+    }));
 }
 
-/** A ticket as the QA tasks read it: what it says, its state, and when it was completed. */
+/** A ticket with what it says, its state, and when it was created and completed. */
 export type BugTicket = DescribedTicket & { state: "open" | "done" | "cancelled"; completedAt: string | null; createdAt: string };
 
 type BugNode = { id: string; identifier: string; title: string; url: string; description: string | null; createdAt: string; completedAt: string | null; state: { type: string } };
@@ -478,7 +499,7 @@ export async function ticketsWithLabelCreatedSince(label: string, createdSince: 
   return allTickets({ labels: { some: { name: { eq: label } } }, createdAt: { gt: createdSince } });
 }
 
-/** A ticket as the QA verdict counts it: its priority and state now, and what it duplicates. */
+/** A ticket's priority and state now, and the ticket it is marked a duplicate of. */
 export type RatedTicket = {
   identifier: string;
   title: string;

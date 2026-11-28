@@ -9,8 +9,8 @@ process.env.LINEAR_WEBHOOK_SECRET = SECRET;
 const send = vi.fn(async () => ({ ids: [] }));
 vi.mock("../src/inngest.ts", () => ({ inngest: { send }, LINEAR_CHANGED: "factory/linear.changed", SUB_TICKET_CHANGED: "factory/sub-ticket.changed" }));
 const ticketParent = vi.fn(async (_id: string): Promise<{ id: string; identifier: string; labels: string[] } | null> => null);
-const ticketFamilies = vi.fn(async (_id: string): Promise<{ id: string; identifier: string; labels: string[] }[]> => []);
-vi.mock("../src/linear.ts", async (actual) => ({ ...(await actual<object>()), ticketParent, ticketFamilies }));
+const familyParents = vi.fn(async (_id: string): Promise<{ id: string; identifier: string; labels: string[] }[]> => []);
+vi.mock("../src/linear.ts", async (actual) => ({ ...(await actual<object>()), ticketParent, familyParents }));
 
 const { changedTicket, linearWebhookHandler, watchersOf } = await import("../src/linear-webhook.ts");
 const handler = linearWebhookHandler() as unknown as (req: Request) => Promise<Response>;
@@ -27,7 +27,7 @@ describe("linearWebhookHandler", () => {
   beforeEach(() => {
     send.mockClear();
     ticketParent.mockClear();
-    ticketFamilies.mockClear();
+    familyParents.mockClear();
   });
 
   it("sends LINEAR_CHANGED for a signed change to a ticket or comment", async () => {
@@ -44,18 +44,18 @@ describe("linearWebhookHandler", () => {
     expect(send).toHaveBeenCalledWith({ name: "factory/sub-ticket.changed", data: { task: "qa-plan", parent: { id: "p1", identifier: "REC-200" } } });
   });
 
-  it("tells a watching task when a ticket related to one of its sub-tickets changes", async () => {
-    ticketFamilies.mockResolvedValueOnce([{ id: "p1", identifier: "REC-200", labels: ["oscar-factory:qa-release"] }]);
-    await handler(delivery(issueUpdate));
-    expect(ticketFamilies).toHaveBeenCalledWith("t1");
+  it("tells a watching task when a ticket related to one of its sub-tickets changes priority or state", async () => {
+    familyParents.mockResolvedValueOnce([{ id: "p1", identifier: "REC-200", labels: ["oscar-factory:qa-release"] }]);
+    await handler(delivery({ ...issueUpdate, updatedFrom: { priority: 3 } }));
+    expect(familyParents).toHaveBeenCalledWith("t1");
     expect(send).toHaveBeenCalledWith({ name: "factory/sub-ticket.changed", data: { task: "qa-plan", parent: { id: "p1", identifier: "REC-200" } } });
   });
 
   it("sends nothing more for a ticket whose families no task watches", async () => {
-    ticketFamilies.mockResolvedValueOnce([{ id: "p1", identifier: "REC-200", labels: ["Bug"] }]);
+    familyParents.mockResolvedValueOnce([{ id: "p1", identifier: "REC-200", labels: ["Bug"] }]);
     await handler(delivery({ type: "Issue", action: "update", data: { id: "t1", parentId: "p1" } }));
     await handler(delivery({ type: "Comment", action: "create", data: { issueId: "t1" } }));
-    expect(ticketFamilies).toHaveBeenCalledTimes(1);
+    expect(familyParents).toHaveBeenCalledTimes(1);
     expect(ticketParent).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledTimes(2);
   });
@@ -78,9 +78,10 @@ describe("linearWebhookHandler", () => {
 });
 
 describe("changedTicket", () => {
-  it("is a changed issue, or the ticket a comment is on", () => {
+  it("is a sub-ticket that changed, a top-level ticket whose priority or state did, or the ticket a comment is on", () => {
     expect(changedTicket({ type: "Issue", data: { id: "t1", parentId: "p1" } })).toEqual({ ticketId: "t1", kind: "issue" });
-    expect(changedTicket({ type: "Issue", data: { id: "t1", parentId: null } })).toEqual({ ticketId: "t1", kind: "issue" });
+    expect(changedTicket({ type: "Issue", data: { id: "t1", parentId: null }, updatedFrom: { stateId: "s1" } })).toEqual({ ticketId: "t1", kind: "issue" });
+    expect(changedTicket({ type: "Issue", data: { id: "t1", parentId: null }, updatedFrom: { title: "Old" } })).toBeNull();
     expect(changedTicket({ type: "Comment", data: { issueId: "t2" } })).toEqual({ ticketId: "t2", kind: "comment" });
     expect(changedTicket({ type: "Project", data: { id: "x" } })).toBeNull();
   });

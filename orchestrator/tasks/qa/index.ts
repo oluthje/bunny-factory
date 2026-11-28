@@ -35,12 +35,6 @@ export const qa: Task = {
   watch: null,
 };
 
-/** Relates two tickets; a refusal (Linear refuses a relation that exists) is returned, not thrown. */
-const relate = (a: string, b: string) => relateTickets(a, b).then(
-  () => ({ related: true }),
-  (err: Error) => ({ related: false, error: err.message }),
-);
-
 async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, baseShas }: RunContext): Promise<Prepared> {
   // What the branch adds to production, per repo: where the code hunt starts.
   const releaseChanges: RepoChanges[] = await step.run("gather-release-changes", async (): Promise<RepoChanges[]> =>
@@ -61,7 +55,9 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
   // Read in a step: a replay after a deploy that edits the skill keeps the prompt the run started with.
   const runnerGaps = await step.run("read-runner-gaps", () => skillSection("factory-stack", "Runner gaps"));
 
-  // What the follow-up asked, for conclude: the Bug tickets filed meanwhile, and the defects asked about.
+  // What the follow-up asked, for conclude: the Bug tickets filed meanwhile, and the defects asked
+  // about. The engine calls `ask` before `conclude` on every replay, from memoized steps, so both
+  // are set again before conclude reads them.
   let filedMeanwhile: BugTicket[] = [];
   let asked: Asked[] = [];
   const parse = (text: string) => parseQaResult(text, knownRefs, rules);
@@ -122,10 +118,10 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
         for (const [i, d] of result.defects.entries()) {
           const known = d.knownAs ? knownByRef.get(d.knownAs)! : null;
           const other = meanwhile.get(matches.get(i + 1) ?? "");
-          const existing = known && !known.done ? { id: known.ticketId, identifier: known.ref, url: known.url } : other ? { id: other.id, identifier: other.identifier, url: other.url } : null;
+          const existing = known && !known.done ? { id: known.ticketId, identifier: known.ref, url: known.url } : (other ?? null);
           if (existing) {
             await step.run(`comment-reproduced-${i}`, () => postComment(existing.id, linearComment(reproducedComment(d, tested, scope, uploads), runId)));
-            await step.run(`relate-reproduced-${i}`, () => relate(existing.id, ticket.id));
+            await step.run(`relate-reproduced-${i}`, () => relateTickets(existing.id, ticket.id));
             defectLinks.push({ identifier: existing.identifier, url: existing.url, known: true });
             continue;
           }
@@ -140,8 +136,8 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
             }),
           );
           filedCount++;
-          await step.run(`relate-defect-${i}`, () => relate(filed.id, ticket.id));
-          if (regressionOf) await step.run(`relate-regression-${i}`, () => relate(filed.id, regressionOf.ticketId));
+          await step.run(`relate-defect-${i}`, () => relateTickets(filed.id, ticket.id));
+          if (regressionOf) await step.run(`relate-regression-${i}`, () => relateTickets(filed.id, regressionOf.ticketId));
           defectLinks.push({ identifier: filed.identifier, url: filed.url, known: false });
         }
         // An open known defect whose steps passed: fixed, or it didn't reproduce. Nothing is closed;
@@ -150,7 +146,7 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
           const known = f.knownAs ? knownByRef.get(f.knownAs)! : null;
           if (!known || known.done) continue;
           await step.run(`comment-no-longer-${i}`, () => postComment(known.ticketId, linearComment(noLongerReproduces(f, tested, scope, uploads), runId)));
-          await step.run(`relate-no-longer-${i}`, () => relate(known.ticketId, ticket.id));
+          await step.run(`relate-no-longer-${i}`, () => relateTickets(known.ticketId, ticket.id));
         }
         coverage = renderCoverage({ result, defectLinks, uploads, branch: base, shas: baseShas, scope: interfaceOf(ticket.description) });
       }
