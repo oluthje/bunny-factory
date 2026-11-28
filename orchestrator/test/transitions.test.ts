@@ -51,6 +51,12 @@ describe("label changes", () => {
     expect(finished("review", end({ status: "failed", next: "review" }))).toEqual(waiting);
   });
 
+  it("waits on Oscar's review with the same labels as any wait on him", () => {
+    expect(nextTask(end({ next: "human-review" }))).toBe("human-review");
+    expect(finished("merge", end({ next: "human-review" }))).toEqual({ add: [HUMAN_NEEDED_LABEL], remove: [IN_PROGRESS_LABEL, "oscar-factory:merge"] });
+    expect(nextTask(end({ status: "failed", next: "human-review" }))).toBe("human");
+  });
+
   it("takes every factory label off and adds none when the chain is done", () => {
     expect(finished("review", end({ next: "done" }))).toEqual({ add: [], remove: [IN_PROGRESS_LABEL, "oscar-factory:review"] });
   });

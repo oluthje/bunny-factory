@@ -6,7 +6,7 @@ import type { TaskName } from "../tasks/index.ts";
 import { closeIfOpen, runStatus, runTask, updateRun } from "./db/index.ts";
 import type { inngest } from "./inngest.ts";
 import { taskLabel } from "./labels.ts";
-import { applyLabels, comment } from "./linear.ts";
+import { applyLabels, comment, moveToReview } from "./linear.ts";
 import { linearComment, type Ticket } from "./logic.ts";
 import { finished, nextTask, requeued, type RunEnd } from "./transitions.ts";
 
@@ -181,7 +181,11 @@ export { plural, prRef } from "./logic.ts";
 /** The end of the run's Linear report: what the ticket's labels now ask for. */
 function handoffLine(end: RunEnd): string {
   const next = nextTask(end);
-  return next === "human" ? "Waiting on Oscar." : next === "done" ? "Done: nothing waits on Oscar." : `Handing off: \`${taskLabel(next)}\` queued.`;
+  return next === "human"
+    ? "Waiting on Oscar."
+    : next === "human-review"
+      ? "Waiting on Oscar's review: moved to In Review."
+      : next === "done" ? "Done: nothing waits on Oscar." : `Handing off: \`${taskLabel(next)}\` queued.`;
 }
 
 /**
@@ -207,6 +211,7 @@ export async function finish(args: {
   updateRun(runId, { ...record, status: end.status, finishedAt: new Date().toISOString() });
   await comment(ticketId, linearComment(`${text}\n\n${handoffLine(end)}`, runId, tag));
   await applyLabels(ticketId, finished(runTask(runId) as TaskName, end));
+  if (nextTask(end) === "human-review") await moveToReview(ticketId);
 }
 
 /**

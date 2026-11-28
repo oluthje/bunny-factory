@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CiState } from "../../src/checks.ts";
 import type { PrState } from "../../src/github.ts";
 import { NO_AUTO_MERGE_LABEL } from "../../src/labels.ts";
-import { addsMigration, blockers, bulkBlockers, migrationClashes, RESOLVE_ROUNDS, resolveRound, stale, type PrCheck } from "./gates.ts";
+import { addsMigration, blockers, bulkBlockers, migrationClashes, NO_AUTO_MERGE_BLOCKER, onlyReviewBlocks, RESOLVE_ROUNDS, resolveRound, stale, type PrCheck } from "./gates.ts";
 
 const green: CiState = { state: "green", failing: [], pending: [], checks: 3 };
 const state = (over: Partial<PrState> = {}): PrState => ({
@@ -74,6 +74,19 @@ describe("blockers", () => {
       "app: is a draft.",
       "api: targets `production`, which is merged by hand.",
     ]);
+  });
+});
+
+describe("onlyReviewBlocks", () => {
+  it("is ready for review when nothing blocks, or only no-auto-merge does", () => {
+    expect(onlyReviewBlocks([])).toBe(true);
+    expect(onlyReviewBlocks(check([pr()], { labels: [NO_AUTO_MERGE_LABEL] }))).toEqual(true);
+    expect(onlyReviewBlocks([NO_AUTO_MERGE_BLOCKER])).toBe(true);
+  });
+
+  it("isn't, when anything else blocks too", () => {
+    expect(onlyReviewBlocks(check([pr({ draft: true })]))).toBe(false);
+    expect(onlyReviewBlocks(check([pr({ draft: true })], { labels: [NO_AUTO_MERGE_LABEL] }))).toBe(false);
   });
 });
 

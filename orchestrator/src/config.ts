@@ -12,6 +12,8 @@ export const config = {
   port: Number(process.env.PORT ?? 3000),
 
   linearTeam: process.env.FACTORY_TEAM ?? "REC",
+  /** The team's state for a ticket whose PRs wait only on Oscar's review before they merge. */
+  reviewState: process.env.FACTORY_REVIEW_STATE ?? "In Review",
 
   githubOwner: process.env.GITHUB_OWNER ?? "bunnyapp",
   /**

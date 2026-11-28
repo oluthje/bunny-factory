@@ -20,7 +20,7 @@ import { blockedTickets, closeTicket, comment, ticketComments, ticketLabels } fr
 import { linearComment, nowUnblocked } from "../../src/logic.ts";
 import { finish, passResult, type Outcome, type Prepared, type RunContext, type Step, type Stop, type Task } from "../../src/task.ts";
 import type { RunEnd } from "../../src/transitions.ts";
-import { addsMigration, blockers, bulkBlockers, migrationClashes, MIGRATIONS_DIR, resolveRound, stale } from "./gates.ts";
+import { addsMigration, blockers, bulkBlockers, migrationClashes, MIGRATIONS_DIR, onlyReviewBlocks, resolveRound, stale } from "./gates.ts";
 import { mergeOrder } from "./order.ts";
 import { promptVars, VERDICT } from "./prompt.ts";
 import { bulkMergedText, ciStopText, mergedText, notMergingText, partialText, prNote, staleText, wouldMergeText } from "./report.ts";
@@ -58,7 +58,7 @@ async function readStale(ticketId: string, openPrs: Record<string, string>, base
 }
 
 async function prepare({ step, runId, ticket, branch, base, heads, openPrs, timeLimitMinutes }: RunContext): Promise<Prepared | Stop> {
-  if (ticket.labels.includes(NO_AUTO_MERGE_LABEL)) return stop(`Not merging: \`${NO_AUTO_MERGE_LABEL}\` is on the ticket.`);
+  if (ticket.labels.includes(NO_AUTO_MERGE_LABEL)) return stop(`Not merging: \`${NO_AUTO_MERGE_LABEL}\` is on the ticket.`, { status: "succeeded", next: "human-review" });
   const repos = Object.keys(openPrs);
   if (repos.length === 0) return stop("Not merging: the branch has no open PR.");
   // The ticket's change is all of its branch: a repo with it but no PR would be left out.
@@ -160,7 +160,8 @@ async function prepare({ step, runId, ticket, branch, base, heads, openPrs, time
       // Held back, by the agent or the checks: say why on every PR and the ticket.
       if (held.length || gate.blockers.length) {
         const text = notMergingText({ summary: verdict.summary, holdouts: held, blockers: gate.blockers, urls: openPrs });
-        await reportOnAll(text, { status: "succeeded", next: "human" }, { prUrls: allUrls });
+        const next = onlyReviewBlocks(gate.blockers) ? "human-review" : "human";
+        await reportOnAll(text, { status: "succeeded", next }, { prUrls: allUrls });
         return { status: "succeeded", prUrls: allUrls };
       }
 
@@ -171,7 +172,7 @@ async function prepare({ step, runId, ticket, branch, base, heads, openPrs, time
       }
 
       if (gate.dryRun) {
-        await reportOnAll(wouldMergeText(verdict.summary, order, openPrs), { status: "succeeded", next: "human" }, { prUrls: allUrls });
+        await reportOnAll(wouldMergeText(verdict.summary, order, openPrs), { status: "succeeded", next: "human-review" }, { prUrls: allUrls });
         return { status: "succeeded", prUrls: allUrls };
       }
 

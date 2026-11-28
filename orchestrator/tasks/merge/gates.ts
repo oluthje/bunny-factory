@@ -27,8 +27,20 @@ export function blockers({ prs, labels }: { prs: readonly PrCheck[]; labels: rea
   return [...ticketBlockers(labels), ...prs.flatMap((pr) => prBlockers(pr).map((why) => `${pr.repo}: ${why}`))];
 }
 
+/** The blocker `oscar-factory:no-auto-merge` raises: Oscar merges the ticket's PRs himself. */
+export const NO_AUTO_MERGE_BLOCKER = `\`${NO_AUTO_MERGE_LABEL}\` is on the ticket.`;
+
 function ticketBlockers(labels: readonly string[]): string[] {
-  return labels.includes(NO_AUTO_MERGE_LABEL) ? [`\`${NO_AUTO_MERGE_LABEL}\` is on the ticket.`] : [];
+  return labels.includes(NO_AUTO_MERGE_LABEL) ? [NO_AUTO_MERGE_BLOCKER] : [];
+}
+
+/**
+ * Whether PRs held back by `blockers` wait only on Oscar's review: nothing stands in the way but
+ * his say (the agent's holdouts, or `no-auto-merge`), so the ticket goes to In Review. A blocker
+ * like red CI or a draft needs work first, and isn't ready for review.
+ */
+export function onlyReviewBlocks(blockers: readonly string[]): boolean {
+  return blockers.every((b) => b === NO_AUTO_MERGE_BLOCKER);
 }
 
 const present = (b: string | null): b is string => b !== null;

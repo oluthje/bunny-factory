@@ -134,6 +134,17 @@ export async function closeTicket(ticketId: string): Promise<void> {
   await linear().updateIssue(ticketId, { stateId: done.id });
 }
 
+/**
+ * Moves the ticket to the team's review state (`config.reviewState`): its PRs wait on Oscar's
+ * review, and nothing else stands before they merge.
+ */
+export async function moveToReview(ticketId: string): Promise<void> {
+  const states = await linear().workflowStates({ filter: { team: { key: { eq: config.linearTeam } }, name: { eq: config.reviewState } } });
+  const review = states.nodes[0];
+  if (!review) throw new Error(`Linear team ${config.linearTeam} has no state named ${config.reviewState}`);
+  await linear().updateIssue(ticketId, { stateId: review.id });
+}
+
 export type LabelledTicket = {
   id: string;
   identifier: string;
