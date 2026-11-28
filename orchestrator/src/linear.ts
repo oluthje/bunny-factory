@@ -43,14 +43,17 @@ export async function comment(ticketId: string, body: string): Promise<void> {
 
 const labelIds = new Map<string, string>();
 
-/** A team label's id by name, cached. Fails if the label doesn't exist in the team. */
+/**
+ * A label's id by name, cached: the team's own, else a workspace label of that name. Fails if
+ * neither exists.
+ */
 async function labelId(name: string): Promise<string> {
   const cached = labelIds.get(name);
   if (cached) return cached;
   const page = await linear().issueLabels({
-    filter: { name: { eq: name }, team: { key: { eq: config.linearTeam } } },
+    filter: { name: { eq: name }, or: [{ team: { key: { eq: config.linearTeam } } }, { team: { null: true } }] },
   });
-  const id = page.nodes[0]?.id;
+  const id = (page.nodes.find((l) => l.teamId) ?? page.nodes[0])?.id;
   if (!id) throw new Error(`Linear label ${name} not found in team ${config.linearTeam}`);
   labelIds.set(name, id);
   return id;
@@ -249,18 +252,35 @@ export async function ticketFamilies(ticketId: string): Promise<{ id: string; id
   return [...byId.values()];
 }
 
+/** A sub-ticket, with what it says. */
+export type SubTicket = LabelledTicket & { description: string };
+
 /** The ticket's sub-tickets, whatever their state, oldest first. Up to 250. */
-export async function subTickets(ticketId: string): Promise<LabelledTicket[]> {
+export async function subTickets(ticketId: string): Promise<SubTicket[]> {
   const data = await linear().client.request<
-    { issue: { children: { nodes: { id: string; identifier: string; title: string; url: string; createdAt: string; state: { type: string }; labels: { nodes: { name: string }[] } }[] } } },
+    {
+      issue: {
+        children: {
+          nodes: { id: string; identifier: string; title: string; url: string; description: string | null; createdAt: string; state: { type: string }; labels: { nodes: { name: string }[] } }[];
+        };
+      };
+    },
     { id: string }
   >(
-    `query($id: String!) { issue(id: $id) { children(first: 250) { nodes { id identifier title url createdAt state { type } labels { nodes { name } } } } } }`,
+    `query($id: String!) { issue(id: $id) { children(first: 250) { nodes { id identifier title url description createdAt state { type } labels { nodes { name } } } } } }`,
     { id: ticketId },
   );
   return data.issue.children.nodes
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .map((c) => ({ id: c.id, identifier: c.identifier, title: c.title, url: c.url, labels: c.labels.nodes.map((l) => l.name), state: stateOf(c.state.type) }));
+    .map((c) => ({
+      id: c.id,
+      identifier: c.identifier,
+      title: c.title,
+      url: c.url,
+      description: c.description ?? "",
+      labels: c.labels.nodes.map((l) => l.name),
+      state: stateOf(c.state.type),
+    }));
 }
 
 /** How many of the ticket's sub-tickets are neither done nor cancelled. Up to 250. */
