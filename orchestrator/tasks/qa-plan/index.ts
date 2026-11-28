@@ -1,22 +1,22 @@
 // `qa-plan` splits QA of a branch, named by its ticket's `**Branch:**` line, into QA scopes, one
 // product area each, reading code only. A first run proposes them and waits on Oscar; a later run
 // revises them as his replies ask, and the factory files each one he accepted as a sub-ticket
-// labelled `oscar-factory:qa`, which starts its run. It waits on Oscar while any is still proposed. It watches the QA scopes it filed: once every
-// one has finished, it posts the QA verdict on its ticket, and again whenever the verdict changes.
+// labelled `oscar-factory:qa`, which starts its run. It waits on Oscar while any is still proposed.
+// It watches the QA scopes it filed and the defect tickets related to them: once every QA scope has
+// finished, it posts the QA verdict on its ticket, and again whenever the verdict changes.
 // The tree of its prompt is in tasks/README.md; the design is docs/qa-design.md.
 import { config } from "../../src/config.ts";
 import { commitsBetween } from "../../src/git.ts";
-import { IN_PROGRESS_LABEL, QA_DEFECTS_LABEL, QA_RELEASE_LABEL, taskLabel } from "../../src/labels.ts";
-import { applyLabels, createTicket, openTicketsWithLabel, postComment, subTickets, ticketComments, ticketsWithLabel, ticketThreads } from "../../src/linear.ts";
+import { IN_PROGRESS_LABEL, QA_RELEASE_LABEL, taskLabel } from "../../src/labels.ts";
+import { applyLabels, createTicket, postComment, type RatedTicket, ratedTickets, subTickets, ticketComments, ticketsWithLabel, ticketsWithLabelOpenOrDoneSince, ticketThreads } from "../../src/linear.ts";
 import { commentText, hasCommentTag, linearComment } from "../../src/logic.ts";
 import { skillSection } from "../../src/prompt.ts";
 import { finish, passResult, type Outcome, type Prepared, type RunContext, type Task, type Watch } from "../../src/task.ts";
-import { BUG_LABEL, bugDefect, type KnownDefect, MAX_BUGS, openDefects, renderKnownDefects } from "../qa/defects.ts";
+import { BUG_LABEL, doneSince, KNOWN_DEFECTS, knownDefectsOf, renderKnownDefectsFile, renderKnownIndex } from "../qa/defects.ts";
 import { MAX_COMMITS, RELEASED, renderReleaseChanges, type RepoChanges } from "../qa/release.ts";
-import { defectTicketOf } from "../qa/defects.ts";
-import { branchOf, scopeTitle } from "../qa/scope.ts";
-import { type Counted, fingerprintOf, knownCounted, lastRunCoverage, perScope, postedDefects, renderVerdict, type ScopeState, VERDICT_TAG } from "./verdict.ts";
-import { PROPOSALS, promptVars, renderThread } from "./prompt.ts";
+import { branchOf, flowsOf, scopeTitle } from "../qa/scope.ts";
+import { countDefects, defectTickets, fingerprintOf, lastRunCoverage, missingTargets, renderVerdict, type ScopeState, VERDICT_TAG } from "./verdict.ts";
+import { type CoveredScope, PROPOSALS, promptVars, renderAlreadyCovered, renderThread } from "./prompt.ts";
 import { anyProposed, type Filed, filedByArea, needsHumanOf, oscarReplied, parseProposals, PROPOSALS_TAG, proposalsJsonSchema, proposalsRetryPrompt, renderProposals, scopeDescription, toFile } from "./proposals.ts";
 
 export const qaPlan: Task = {
@@ -30,44 +30,49 @@ export const qaPlan: Task = {
   clock: null,
   onBulkParent: false,
   prepare,
-  // The QA verdict: a sub-ticket's run ending, a regrade or a duplicate mark brings it here.
+  // The QA verdict: a sub-ticket's run ending, or a change to a defect ticket related to one (its
+  // priority, its state), brings it here.
   watch: { flag: QA_RELEASE_LABEL, changed: postVerdict },
 };
 
 /** A filed QA scope: a sub-ticket titled as one, and not cancelled. */
 const isQaScope = (t: { title: string; state: string }) => t.title.startsWith(scopeTitle("")) && t.state !== "cancelled";
 
+/** How far the verdict follows a chain of duplicate marks: each link is a round of asking Linear. */
+const MAX_DUPLICATE_HOPS = 5;
+
 /**
  * Once every filed QA scope has finished (its coverage posted, and no qa run queued or working),
  * posts the QA verdict on the qa-plan ticket, unless the last one says the same.
  */
 async function postVerdict({ step, parent }: Parameters<Watch["changed"]>[0]): Promise<unknown> {
-  const gathered = await step.run("gather-qa-scopes", async () => {
-    const scopes: ScopeState[] = [];
-    const defects: Counted[] = [];
+  const scopes: ScopeState[] = await step.run("gather-coverage", async () => {
+    const out: ScopeState[] = [];
     for (const t of (await subTickets(parent.id)).filter(isQaScope)) {
-      const comments = await ticketThreads(t.id);
-      const coverage = lastRunCoverage(comments);
+      const coverage = lastRunCoverage(await ticketThreads(t.id));
       const queued = t.labels.includes(taskLabel("qa")) || t.labels.includes(IN_PROGRESS_LABEL);
-      scopes.push({ identifier: t.identifier, title: t.title, url: t.url, finished: coverage !== null && !queued, coverage });
-      const known: Counted[] = [];
-      for (const k of coverage?.known ?? []) {
-        // A QA defect's own thread holds Oscar's regrade of it; a bug ticket has none.
-        const at = defectTicketOf(k.ref);
-        const thread = at === t.identifier ? comments : at ? await ticketThreads(at) : null;
-        known.push(knownCounted(k, t.identifier, at && thread ? { identifier: at, comments: thread } : null));
-      }
-      defects.push(...perScope(postedDefects(t, t.identifier, comments), known));
+      out.push({ identifier: t.identifier, title: t.title, url: t.url, finished: coverage !== null && !queued, coverage });
     }
-    return { scopes, defects };
+    return out;
   });
-  const waiting = gathered.scopes.filter((s) => !s.finished).map((s) => s.identifier);
-  if (!gathered.scopes.length || waiting.length) return { posted: false, waiting };
+  const waiting = scopes.filter((s) => !s.finished).map((s) => s.identifier);
+  if (!scopes.length || waiting.length) return { posted: false, waiting };
+
+  // Each defect ticket's priority and state now, and the tickets they're marked duplicates of.
+  const rated: RatedTicket[] = await step.run("rate-defects", async () => {
+    const out = await ratedTickets(defectTickets(scopes));
+    for (let hop = 0; hop < MAX_DUPLICATE_HOPS; hop++) {
+      const more = missingTargets(out);
+      if (!more.length) break;
+      out.push(...(await ratedTickets(more)));
+    }
+    return out;
+  });
 
   return step.run("post-verdict", async () => {
     const comments = await ticketComments(parent.id);
     const proposals = comments.findLast((c) => hasCommentTag(c.body, PROPOSALS_TAG));
-    const text = renderVerdict({ ...gathered, needsHuman: proposals ? needsHumanOf(commentText(proposals.body)) : [] });
+    const text = renderVerdict({ scopes, defects: countDefects(scopes, rated), needsHuman: proposals ? needsHumanOf(commentText(proposals.body)) : [] });
     const last = comments.findLast((c) => hasCommentTag(c.body, VERDICT_TAG));
     if (last && fingerprintOf(commentText(last.body)) === fingerprintOf(text)) return { posted: false, unchanged: true };
     await postComment(parent.id, linearComment(text, null, VERDICT_TAG));
@@ -80,14 +85,21 @@ async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunConte
     base === RELEASED ? [] : Promise.all(config.repos.map(async (repo) => ({ repo, changes: await commitsBetween(repo, RELEASED, base, MAX_COMMITS) }))),
   );
 
-  // The same known defects a qa run gets: open bug tickets, and QA defects no run has found gone.
-  const known: KnownDefect[] = await step.run("gather-known-defects", async () => {
-    const posted: KnownDefect[] = [];
-    for (const t of await ticketsWithLabel(QA_DEFECTS_LABEL)) {
-      if (t.state === "cancelled") continue;
-      posted.push(...openDefects(t, await ticketThreads(t.id)));
+  // The same known defects a qa run gets: every open Bug ticket, and those done lately.
+  const known = await step.run("gather-known-bugs", async () => knownDefectsOf(await ticketsWithLabelOpenOrDoneSince(BUG_LABEL, doneSince(new Date()))));
+
+  // The open QA scopes other plans of this branch filed: their ground is taken. The runner has no
+  // Linear access, so it can't read the other plans itself.
+  const covered: CoveredScope[] = await step.run("gather-other-plans", async () => {
+    const out: CoveredScope[] = [];
+    for (const plan of await ticketsWithLabel(QA_RELEASE_LABEL)) {
+      if (plan.id === ticket.id || plan.state !== "open") continue;
+      for (const s of await subTickets(plan.id)) {
+        if (!isQaScope(s) || s.state !== "open" || (branchOf(s.description) ?? "main") !== base) continue;
+        out.push({ identifier: s.identifier, title: s.title, plan: plan.identifier, flows: flowsOf(s.description) });
+      }
     }
-    return [...posted, ...(await openTicketsWithLabel(BUG_LABEL, MAX_BUGS)).map(bugDefect)];
+    return out;
   });
 
   // The last proposals, Oscar's replies, and what's filed already.
@@ -98,9 +110,15 @@ async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunConte
   const runnerGaps = await step.run("read-runner-gaps", () => skillSection("factory-stack", "Runner gaps"));
 
   return {
-    vars: promptVars({ thread, releaseChanges: renderReleaseChanges(base, releaseChanges), knownDefects: renderKnownDefects(known), runnerGaps }),
+    vars: promptVars({
+      thread,
+      releaseChanges: renderReleaseChanges(base, releaseChanges),
+      knownDefects: renderKnownIndex(known),
+      alreadyCovered: renderAlreadyCovered(covered),
+      runnerGaps,
+    }),
     outputs: { proposals: PROPOSALS },
-    inputs: {},
+    inputs: { [KNOWN_DEFECTS]: renderKnownDefectsFile(known) },
     followUp: null,
     pass: {
       schema: proposalsJsonSchema(),

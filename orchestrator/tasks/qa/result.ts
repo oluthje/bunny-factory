@@ -1,10 +1,15 @@
-// The qa run's structured pass: every flow with its result, every defect it reproduced, the known
-// defects it checked again, and the suspects it couldn't reproduce. The zod schema is the one place
-// the shape lives; the orchestrator renders and posts from it (report.ts), never the agent.
-// Pure: no I/O, so it is unit-tested in result.test.ts.
+// The qa run's structured pass: every flow with its result, every defect it reproduced (each new one
+// with the labels its ticket gets), the known defects it checked again, and the suspects it couldn't
+// reproduce. The zod schema is the one place the shape lives; the orchestrator files and posts from
+// it (report.ts), never the agent. Pure: no I/O, so it is unit-tested in result.test.ts.
 import { z } from "zod/v4";
 import { parseStructuredOutput, structuredRetryPrompt, toCliJsonSchema } from "../../src/structured.ts";
+import { labelProblems, type LabelRules } from "./bug-labels.ts";
 import { SEVERITIES } from "./defects.ts";
+
+const knownItem = z
+  .string()
+  .describe("With `knownAs`, when the known ticket lists several defects: which one this is, quoted or named as the ticket has it. Empty when the ticket is one defect, or without `knownAs`.");
 
 const evidenceSchema = z
   .array(
@@ -29,7 +34,11 @@ const defectSchema = z.strictObject({
   knownAs: z
     .string()
     .nullable()
-    .describe("The reference of the known defect this is, matched by the same steps and the same wrong result (`REC-201 #4`, or a bug ticket's id). Null for a new defect."),
+    .describe("The known defect this is, by its ticket's id (`REC-201`), matched by the same steps and the same wrong result. One that is done is a regression. Null for a new defect."),
+  knownItem,
+  labels: z
+    .array(z.string())
+    .describe("For a new defect or a regression: the labels its ticket gets, by name, chosen from the label rules. Not Bug: the factory adds it. Empty for an open known defect."),
 });
 
 const flowSchema = z.strictObject({
@@ -44,7 +53,8 @@ const flowSchema = z.strictObject({
   knownAs: z
     .string()
     .nullable()
-    .describe("For `passed`: the reference of a known defect whose steps this flow walked and that didn't reproduce. Null otherwise."),
+    .describe("For `passed`: the id of an open known defect whose steps this flow walked and that didn't reproduce. Null otherwise."),
+  knownItem,
   knownOutcome: z
     .enum(["fixed", "not-reproduced"])
     .nullable()
@@ -75,8 +85,17 @@ export type Flow = QaResult["flows"][number];
 /** The JSON Schema handed to `claude --json-schema`. */
 export const qaResultJsonSchema = (): string => toCliJsonSchema(qaResultSchema);
 
-/** What the schema can't say: each result's fields agree with it, and every known reference is one the run was given. */
-function problems(r: QaResult, knownRefs: ReadonlySet<string>): string[] {
+/** The known defects the run was given: done or not, by reference. */
+export type KnownRefs = ReadonlyMap<string, { done: boolean }>;
+
+/** Whether a defect gets a ticket of its own: a new one, or a regression of a done one. */
+export const isFiled = (d: Defect, known: KnownRefs): boolean => d.knownAs === null || known.get(d.knownAs)?.done === true;
+
+/**
+ * What the schema can't say: each result's fields agree with it, every known reference is one the
+ * run was given, and each defect that gets a ticket has labels that fit the rules.
+ */
+function problems(r: QaResult, known: KnownRefs, rules: LabelRules): string[] {
   const out: string[] = [];
   r.flows.forEach((f, i) => {
     const at = `flows[${i}] (${f.name})`;
@@ -85,23 +104,27 @@ function problems(r: QaResult, knownRefs: ReadonlySet<string>): string[] {
     if (f.result === "blocked" && !f.blockedBy) out.push(`${at}: a \`blocked\` result needs \`blockedBy\`.`);
     if (f.knownAs !== null && f.result !== "passed") out.push(`${at}: only a passed flow carries \`knownAs\`; a known defect that still reproduces goes in \`defects\` with \`knownAs\`.`);
     if ((f.knownAs === null) !== (f.knownOutcome === null)) out.push(`${at}: \`knownAs\` and \`knownOutcome\` go together.`);
-    if (f.knownAs !== null && !knownRefs.has(f.knownAs)) out.push(`${at}: \`${f.knownAs}\` isn't one of the known defects.`);
+    if (f.knownAs !== null && !known.has(f.knownAs)) out.push(`${at}: \`${f.knownAs}\` isn't one of the known defects.`);
+    if (f.knownAs === null && f.knownItem) out.push(`${at}: \`knownItem\` goes with \`knownAs\` only.`);
   });
-  // One verdict per known defect: two would post replies that contradict each other.
-  const refs = [...r.defects.map((d) => d.knownAs), ...r.flows.map((f) => f.knownAs)].filter((k): k is string => k !== null);
-  for (const ref of new Set(refs.filter((k, i) => refs.indexOf(k) !== i))) out.push(`\`${ref}\` is checked more than once: give each known defect one result, in one place.`);
+  // One verdict per known defect, or per item of one: two would post comments that contradict each other.
+  const checked = [...r.defects, ...r.flows].filter((x) => x.knownAs !== null).map((x) => `${x.knownAs}${x.knownItem ? ` (${x.knownItem})` : ""}`);
+  for (const ref of new Set(checked.filter((k, i) => checked.indexOf(k) !== i))) out.push(`\`${ref}\` is checked more than once: give each known defect, or each item of one, one result in one place.`);
   r.defects.forEach((d, i) => {
-    if (d.knownAs !== null && !knownRefs.has(d.knownAs)) out.push(`defects[${i}] (${d.title}): \`${d.knownAs}\` isn't one of the known defects.`);
-    if (!r.flows.some((f) => f.defect === i + 1)) out.push(`defects[${i}] (${d.title}): no flow hit it; add the flow that did.`);
+    const at = `defects[${i}] (${d.title})`;
+    if (d.knownAs !== null && !known.has(d.knownAs)) out.push(`${at}: \`${d.knownAs}\` isn't one of the known defects.`);
+    if (d.knownAs === null && d.knownItem) out.push(`${at}: \`knownItem\` goes with \`knownAs\` only.`);
+    if (!r.flows.some((f) => f.defect === i + 1)) out.push(`${at}: no flow hit it; add the flow that did.`);
+    if (isFiled(d, known)) for (const p of labelProblems(d.labels, rules)) out.push(`${at}: ${p}`);
   });
   return out;
 }
 
 /** The result from the pass's `claude --output-format json` output, validated again here. */
-export function parseQaResult(resultJson: string, knownRefs: ReadonlySet<string>, stderr = ""): { ok: true; result: QaResult } | { ok: false; error: string } {
+export function parseQaResult(resultJson: string, known: KnownRefs, rules: LabelRules, stderr = ""): { ok: true; result: QaResult } | { ok: false; error: string } {
   const parsed = parseStructuredOutput(resultJson, qaResultSchema, { pass: "The coverage pass", noun: "coverage" }, stderr);
   if (!parsed.ok) return parsed;
-  const found = problems(parsed.value, knownRefs);
+  const found = problems(parsed.value, known, rules);
   return found.length ? { ok: false, error: `The coverage doesn't add up:\n${found.map((p) => `- ${p}`).join("\n")}` } : { ok: true, result: parsed.value };
 }
 

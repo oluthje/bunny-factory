@@ -1,86 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { bugDefect, DEFECT_TAG, defectTicketOf, duplicateOf, graver, regradeOf, nextDefectNumber, openDefects, parseDefect, RECHECK_TAG, renderKnownDefects } from "./defects.ts";
-import { defect, factory, threaded } from "./fixtures.ts";
-import { renderDefect } from "./report.ts";
+import { doneSince, knownDefectsOf, MAX_DESCRIPTION_CHARS, PRIORITY_OF, renderKnownDefectsFile, renderKnownIndex, SEVERITIES, severityOf } from "./defects.ts";
+import { bug } from "./fixtures.ts";
 
-const posted = (number: number, over = {}) => factory(renderDefect(number, defect(over), {}), DEFECT_TAG);
-
-describe("parseDefect", () => {
-  it("reads back what renderDefect posts", () => {
-    const d = parseDefect(posted(4, { agentNotes: "spec output" }))!;
-    expect(d).toMatchObject({ number: 4, severity: "High", area: "Invoices › Refunds", title: "Refunding a paid invoice twice creates two credit notes" });
-    expect(d.text).toContain("**Actual:** two credit notes for the full amount");
-    expect(d.text).not.toContain("Agent notes");
+describe("severity and priority", () => {
+  it("files a Blocker as Urgent and the rest by name, and reads each back", () => {
+    expect(PRIORITY_OF).toEqual({ Blocker: 1, High: 2, Medium: 3, Low: 4 });
+    for (const s of SEVERITIES) expect(severityOf(PRIORITY_OF[s])).toBe(s);
   });
 
-  it("ignores comments that aren't tagged defects", () => {
-    expect(parseDefect(renderDefect(4, defect(), {}))).toBeNull();
-    expect(parseDefect(factory("**QA-4 · High · X**\nY", "qa coverage"))).toBeNull();
+  it("counts a ticket with no priority as Low", () => {
+    expect(severityOf(0)).toBe("Low");
   });
 });
 
-describe("nextDefectNumber", () => {
-  it("numbers on from the highest defect on the ticket", () => {
-    expect(nextDefectNumber([])).toBe(1);
-    expect(nextDefectNumber([threaded(posted(1)), threaded(posted(3)), threaded("Oscar's note")])).toBe(4);
+describe("knownDefectsOf", () => {
+  it("keeps open and done Bug tickets, marking the done ones, and drops the cancelled", () => {
+    const known = knownDefectsOf([bug(), bug({ identifier: "REC-78", state: "done" }), bug({ identifier: "REC-79", state: "cancelled" }), bug({ identifier: "REC-80", description: " " })]);
+    expect(known.map((k) => [k.ref, k.done])).toEqual([["REC-77", false], ["REC-78", true], ["REC-80", false]]);
+    expect(known[2]!.text).toBe("(no description)");
   });
 });
 
-describe("openDefects", () => {
-  const ticket = { id: "t1", identifier: "REC-201" };
-
-  it("lists each defect under its reference, with where to reply", () => {
-    const top = threaded(posted(4));
-    expect(openDefects(ticket, [top])).toEqual([
-      expect.objectContaining({ ref: "REC-201 #4", ticketId: "t1", commentId: top.id, url: top.url }),
-    ]);
-  });
-
-  it("drops a defect whose latest recheck says it no longer reproduces", () => {
-    const top = threaded(posted(4));
-    const still = threaded(factory("Still reproduces on `main`.", RECHECK_TAG), { parentId: top.id });
-    const gone = threaded(factory("No longer reproduces on `main`: fixed.", RECHECK_TAG), { parentId: top.id });
-    expect(openDefects(ticket, [top, still])).toHaveLength(1);
-    expect(openDefects(ticket, [top, still, gone])).toEqual([]);
-    expect(openDefects(ticket, [top, gone, still])).toHaveLength(1);
-  });
-
-  it("doesn't take a reply quoting a defect for one", () => {
-    const top = threaded(posted(4));
-    expect(openDefects(ticket, [top, threaded(posted(5), { parentId: top.id })])).toHaveLength(1);
+describe("doneSince", () => {
+  it("is 60 days back", () => {
+    expect(doneSince(new Date("2026-11-28T00:00:00.000Z"))).toBe("2026-09-29T00:00:00.000Z");
   });
 });
 
-describe("renderKnownDefects", () => {
-  it("shows each known defect under its reference, bug tickets by their id", () => {
-    const bug = bugDefect({ id: "b1", identifier: "REC-77", title: 'The "Pay" button', url: "u", description: "Steps: …" });
-    expect(bug.commentId).toBeNull();
-    expect(renderKnownDefects([bug])).toBe(`<known-defect ref="REC-77" title="The 'Pay' button">\nSteps: …\n</known-defect>`);
-    expect(renderKnownDefects([])).toBe("None.");
-  });
-});
+describe("the known defects for the runner", () => {
+  const known = knownDefectsOf([bug({ identifier: "REC-78", title: 'Says "done"', state: "done" }), bug({ description: "x".repeat(MAX_DESCRIPTION_CHARS + 10) })]);
 
-describe("Oscar's replies in a defect's thread", () => {
-  it("reads a regrade, with his reason after it", () => {
-    expect(regradeOf("Regrade: medium. Only legacy plans hit it.")).toBe("Medium");
-    expect(regradeOf("I'd regrade this")).toBeNull();
+  it("indexes them in the prompt, open ones first", () => {
+    expect(renderKnownIndex(known)).toBe(
+      ["1 open, 1 done in the last 60 days.", "", "**Open**", "- REC-77 · open · Refund button double-submits", "", "**Done**", '- REC-78 · done · Says "done"'].join("\n"),
+    );
+    expect(renderKnownIndex([])).toBe("None.");
   });
 
-  it("reads a duplicate mark, a QA defect or a bug ticket", () => {
-    expect(duplicateOf("Duplicate of rec-201 #4")).toBe("REC-201 #4");
-    expect(duplicateOf("Duplicate of REC-77, same steps")).toBe("REC-77");
-    expect(duplicateOf("Not a duplicate of REC-77")).toBeNull();
-  });
-
-  it("knows the graver severity", () => {
-    expect(graver("Medium", "Blocker")).toBe("Blocker");
-    expect(graver("High", "Low")).toBe("High");
-  });
-});
-
-describe("defectTicketOf", () => {
-  it("names the ticket a QA defect is on, and nothing for a bug ticket", () => {
-    expect(defectTicketOf("REC-201 #4")).toBe("REC-201");
-    expect(defectTicketOf("REC-77")).toBeNull();
+  it("puts each one's description in the file, under its reference and state, cutting a long one", () => {
+    const file = renderKnownDefectsFile(known);
+    expect(file.indexOf('ref="REC-77"')).toBeLessThan(file.indexOf('ref="REC-78"'));
+    expect(file).toContain(`<known-defect ref="REC-78" state="done" title="Says 'done'">`);
+    expect(file).toContain("… (cut: the rest is on https://linear.app/bunnyinc/issue/REC-77)");
   });
 });

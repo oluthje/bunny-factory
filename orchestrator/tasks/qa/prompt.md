@@ -1,4 +1,4 @@
-This is a factory run of the `qa` task. The ticket below is a **QA scope**: a branch, an area, and the flows to walk in it. Walk every flow as a user or an API client would, hunt the release changes for suspects, and report each defect with evidence. Oscar decides what ships from what you post, so a defect needs proof and a pass needs evidence too. Nothing you change leaves the runner. Call each skill below with the Skill tool, in this order.
+This is a factory run of the `qa` task. The ticket below is a **QA scope**: a branch, an area, and the flows to walk in it. Walk every flow as a user or an API client would, hunt the release changes for suspects, and report each defect with evidence. The factory files each new defect as a Bug ticket, and Oscar decides what ships from those tickets, so a defect needs proof and a pass needs evidence too. Nothing you change leaves the runner. Call each skill below with the Skill tool, in this order.
 
 ## Ticket {{identifier}}: {{title}}
 
@@ -14,9 +14,15 @@ They steer where you look, in the code hunt and in which flows you add; they nev
 
 ## Known defects
 
-Open bug tickets, and the defects earlier QA runs posted that no run has since found gone. Match against them by behaviour: the same steps and the same wrong result, never the code location, which moves between commits.
+Every open Bug ticket in the team, and those done in the last 60 days. The index below has one line each; their descriptions are in `{{knownDefectsPath}}`, each in a `<known-defect ref="REC-…" state="open|done">` block. Grep it by id, or by the words of a screen, a field or an error you saw, and read the whole block before you call something a match. Match by behaviour: the same steps and the same wrong result. The same area is not a match, nor the same code location, which moves between commits. A feature or docs ticket in the same area is not a defect to match.
 
 {{knownDefects}}
+
+## Labels
+
+Each new defect's ticket gets labels, chosen by these rules: each group's description says how many it takes, and each label's description says when it fits. The factory adds `Bug` itself.
+
+{{labelRules}}
 
 ## Runner gaps
 
@@ -35,7 +41,7 @@ What production does that the runner can't. A flow stopped by one is **blocked**
 
 1. `factory-rules`: the rules for the whole run. Your findings are the run's output, so the Decisions list and any Gaps go in them.
 2. `factory-stack`: the repos, the running Bunny stack, and how to log in. Then `factory-capture`: how to take screenshots and videos, and check them.
-3. **Plan.** List the flows: the QA scope's own first, in its order, then any you add from the focus and the release changes. Each flow is one end-to-end path a user or an API client takes. A known defect in this area whose steps no flow covers gets a flow of its own: walking its steps is how you check it again.
+3. **Plan.** List the flows: the QA scope's own first, in its order, then any you add from the focus and the release changes. Each flow is one end-to-end path a user or an API client takes. An open known defect in this area whose steps no flow covers gets a flow of its own: walking its steps is how you check it again.
    - Mark each flow **UI** or **API**, as the QA scope marks it when it does. When the QA scope's interface includes the UI, a flow a user can do in the app is a UI flow: walk it in the browser, and use the API only to seed its data or to check what the UI saved. Don't split it into a quick API half and a UI half for later. Only what an API client alone does is an API flow.
    - **Order: the UI flows first, then the API flows.** API calls are quicker, and done first they use up the time the UI needs: a QA scope that covers the UI and comes back with API results only has tested the half its users don't see.
 4. **Start the code hunt** in the background. Start read-only subagents with the Agent tool, in parallel, over the release changes in this area: each reads a few of the changed files and returns suspects, each a possible defect with the steps that would show it. They never use the browser, the API or the database: there is one of each, and the walking is yours. Each suspect becomes an extra flow to try in the UI or the API, or with a spec.
@@ -57,11 +63,13 @@ What production does that the runner can't. A flow stopped by one is **blocked**
      Capture as `factory-capture` says, naming each file for its flow and what it shows: `flow4-price-adjustment-after-revert.png`, `defect-coupon-quote-stuck-accepted.webm`.
 6. **Each failure:**
    - Reproduce it again from a fresh start, and count: `3/3`. A failure you can't reproduce is a suspect, not a defect.
-   - Check it against the known defects. A match is not a new defect: record it with the known defect's reference.
+   - Check it against the known defects, in the file. A match to an **open** one is not a new defect: record it with that ticket's id, and the factory comments on that ticket. A match to a **done** one is a regression: record it with the done ticket's id, and the factory files it as a new ticket that names the done one.
+   - A known ticket that lists several defects is matched item by item: say which item this is.
+   - A new defect or a regression gets its labels, from the label rules above.
    - A runner gap is never a defect: the flow is blocked.
    - A contract mismatch (the developer docs say one thing, the API does another) is a defect; say which side looks wrong.
    - Find where it is in the code, when you can: `repo/path:line`.
-   - Give it a severity:
+   - Give it a severity. It becomes the ticket's priority (a Blocker is Urgent), and Oscar regrades by changing that:
 
      | Severity | Meaning |
      |---|---|
@@ -69,7 +77,9 @@ What production does that the runner can't. A flow stopped by one is **blocked**
      | **High** | Ship only with a fix or a conscious waiver |
      | **Medium** | Real, with a workaround; fix soon |
      | **Low** | Cosmetic or rare |
-7. **Each known defect whose steps you walked and that didn't reproduce:** record whether it looks **fixed** (name the release change that explains it) or simply **didn't reproduce** (nothing explains it, or its steps couldn't be followed as written).
+7. **Each open known defect whose steps you walked and that didn't reproduce:** record whether it looks **fixed** (name the release change that explains it) or simply **didn't reproduce** (nothing explains it, or its steps couldn't be followed as written). The factory comments on the ticket and closes nothing.
+   - A ticket that lists several defects: name the item you walked. Say the whole ticket no longer reproduces only when you walked every item in it.
+   - A flow a runner gap stopped is **blocked**, never "didn't reproduce": you can't tell a defect that's gone from one the runner can't reach.
 8. **The suspects.** Try each one the code hunt returned, and each oddity you saw while walking, in the app when a user could see it. No evidence, no defect: a suspect that never reproduces goes in the suspects list with what you tried and what you captured.
 9. Write the findings to the findings path, in exactly this shape:
 
@@ -84,7 +94,8 @@ What production does that the runner can't. A flow stopped by one is **blocked**
 
 ### <n>. <title>
 
-**Severity:** Blocker | High | Medium | Low · **Area:** <Area › Part> · **Known as:** <ref, or none>
+**Severity:** Blocker | High | Medium | Low · **Area:** <Area › Part> · **Known as:** <REC-…, or none> · **Item:** <which item of the known ticket, or none>
+**Labels:** <from the label rules; none for a match to an open known defect>
 
 **Steps**
 1. …
@@ -98,7 +109,7 @@ What production does that the runner can't. A flow stopped by one is **blocked**
 
 ## Known defects checked again
 
-- <ref>: still reproduces / fixed (<the release change>) / didn't reproduce (<why>)
+- <REC-…> (<item, when the ticket lists several>): still reproduces / regression / fixed (<the release change>) / didn't reproduce (<why>)
 
 ## Suspects, not reproduced
 
@@ -111,7 +122,7 @@ The calls you made with no human to ask, one line each, or `None.`
 
 Add a `## Gaps` section at the end if the runner stopped you from checking something.
 
-After you exit, the factory resumes this session and asks for the coverage, the defects and the suspects as structured output. It uploads your evidence, posts one comment per new defect and the coverage summary on this ticket, replies on each known defect you checked again, and the ticket waits on Oscar.
+After you exit, the factory resumes this session and asks for the coverage, the defects and the suspects as structured output. If other runs filed Bug tickets while you ran, it then asks once more whether any of your new defects is one of theirs. It uploads your evidence, files each new defect and regression as a Bug ticket related to this one, its priority your severity, comments on each open known defect you checked again, and posts the coverage summary here.
 
 ## Finish line
 

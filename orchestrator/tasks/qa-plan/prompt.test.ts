@@ -2,14 +2,22 @@ import { describe, expect, it } from "vitest";
 import { linearComment } from "../../src/logic.ts";
 import { oscar, renderPrompt } from "../../test/fixtures.ts";
 import { PROPOSALS_TAG } from "./proposals.ts";
-import { PROPOSALS, promptVars, renderThread } from "./prompt.ts";
+import { KNOWN_DEFECTS } from "../qa/defects.ts";
+import { PROPOSALS, promptVars, renderAlreadyCovered, renderThread } from "./prompt.ts";
 
 describe("qa-plan's prompt", () => {
   it("fills every placeholder", () => {
-    const prompt = renderPrompt("qa-plan", promptVars({ thread: "THREAD", releaseChanges: "RELEASE", knownDefects: "KNOWN", runnerGaps: "GAPS" }));
-    for (const s of ["THREAD", "RELEASE", "KNOWN", "GAPS", `Proposals path: \`${PROPOSALS}\``]) expect(prompt).toContain(s);
+    const prompt = renderPrompt("qa-plan", promptVars({ thread: "THREAD", releaseChanges: "RELEASE", knownDefects: "KNOWN", alreadyCovered: "COVERED", runnerGaps: "GAPS" }));
+    for (const s of ["THREAD", "RELEASE", "KNOWN", "COVERED", "GAPS", KNOWN_DEFECTS, `Proposals path: \`${PROPOSALS}\``]) expect(prompt).toContain(s);
     expect(prompt).toContain("A `qa` run has 90 minutes. Count 8 minutes for a `(UI)` flow and 4 for an `(API)` one: a QA scope's flows add up to at most 64, about 8 UI flows.");
     expect(prompt).not.toMatch(/\{\{\w+\}\}/);
+  });
+
+  it("lists the open QA scopes other plans of the branch filed, with their flows", () => {
+    expect(renderAlreadyCovered([{ identifier: "REC-8913", title: "QA: Quote builder", plan: "REC-8910", flows: ["Add a product (UI)", "Edit a charge (UI)"] }])).toBe(
+      "- REC-8913 QA: Quote builder (planned in REC-8910)\n  1. Add a product (UI)\n  2. Edit a charge (UI)",
+    );
+    expect(renderAlreadyCovered([])).toMatch(/^None/);
   });
 
   it("tells a first run to accept nothing", () => {
