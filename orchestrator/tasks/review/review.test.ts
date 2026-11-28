@@ -124,8 +124,12 @@ describe("review extraction schema", () => {
 
   it("accepts the CLI's structured output", () => {
     const comments = [{ repo: "api", path: "a.rb", line: 3, body: "Rename this." }];
-    expect(parseReviewExtraction(result({ comments, questions: [] }), repos)).toEqual({ ok: true, comments, questions: [] });
-    expect(parseReviewExtraction(result({ comments: [], questions: [] }), repos)).toEqual({ ok: true, comments: [], questions: [] });
+    const findings = [
+      { axis: "standards", repo: "api", where: "a.rb:3", body: "Rename this." },
+      { axis: "spec", repo: "app", where: null, body: "No test pins the bug." },
+    ];
+    expect(parseReviewExtraction(result({ comments, findings, questions: [] }), repos)).toEqual({ ok: true, comments, findings, questions: [] });
+    expect(parseReviewExtraction(result({ comments: [], findings: [], questions: [] }), repos)).toEqual({ ok: true, comments: [], findings: [], questions: [] });
   });
 
   it("rejects a missing, garbled or off-schema result", () => {
@@ -139,14 +143,16 @@ describe("review extraction schema", () => {
       ok: false,
       error: "The extraction pass returned no structured output (error_max_turns).",
     });
-    expect(parseReviewExtraction(result({ comments: [{ repo: "kong", path: "a", line: 1, body: "x" }], questions: [] }), repos)).toMatchObject({
+    expect(parseReviewExtraction(result({ comments: [{ repo: "kong", path: "a", line: 1, body: "x" }], findings: [], questions: [] }), repos)).toMatchObject({
       ok: false,
       error: /repo/,
     });
-    expect(parseReviewExtraction(result({ comments: [{ repo: "api", path: "a", line: 0, body: "x" }], questions: [] }), repos)).toMatchObject({
+    expect(parseReviewExtraction(result({ comments: [{ repo: "api", path: "a", line: 0, body: "x" }], findings: [], questions: [] }), repos)).toMatchObject({
       ok: false,
     });
-    expect(parseReviewExtraction(result({ comments: [] }), repos)).toMatchObject({ ok: false, error: /questions/ });
+    expect(parseReviewExtraction(result({ comments: [], findings: [] }), repos)).toMatchObject({ ok: false, error: /questions/ });
+    expect(parseReviewExtraction(result({ comments: [], questions: [] }), repos)).toMatchObject({ ok: false, error: /findings/ });
+    expect(parseReviewExtraction(result({ comments: [], findings: [{ axis: "style", repo: "api", where: null, body: "x" }], questions: [] }), repos)).toMatchObject({ ok: false });
   });
 });
 

@@ -1,13 +1,17 @@
 // `review` checks out the ticket's branch, fixes what it's sure of and commits that, and ends with a
 // review file; the factory pushes the fixes, posts the rest as a GitHub review and marks the PRs
 // ready. It runs specs, so it gets `factory-stack`, but no browser or evidence. A review that
-// reached a PR hands off to merge, whatever its verdict: merge weighs the findings itself. The tree
-// of its prompt is in tasks/README.md.
+// reached a PR and left findings, smells included, hands them to implement once a round
+// (findings.ts), and implement's next run acts on them; otherwise it hands off to merge, whatever
+// its verdict: merge weighs the findings itself. The tree of its prompt is in tasks/README.md.
+import { ticketRuns } from "../../src/db/index.ts";
 import { questionReport } from "../../src/questions.ts";
+import { handedOffBy } from "../../src/transitions.ts";
 import { branchDiff } from "../../src/git.ts";
 import { getPrBody, isPrOpen, markReady, postReview } from "../../src/github.ts";
 import { markForGithub } from "../../src/logic.ts";
 import { finish, passResult, plural, prRef, type Outcome, type Prepared, type RunContext, type Task } from "../../src/task.ts";
+import { findingsFold, REVIEW_FINDINGS_TAG, reviewHandOff } from "./findings.ts";
 import { promptVars, REVIEW } from "./prompt.ts";
 import {
   diffLines,
@@ -64,7 +68,7 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
     conclude: async ({ files, structured, passError, timedOut, newHeads, commits }: Outcome) => {
       const text = files.review!.trim();
       const verdict = text ? parseVerdict(text) : null;
-      const extracted = !text ? ({ ok: true, comments: [], questions: [] } as const) : passResult(passError, () => parseReviewExtraction(structured, repos));
+      const extracted = !text ? ({ ok: true, comments: [], findings: [], questions: [] } as const) : passResult(passError, () => parseReviewExtraction(structured, repos));
       const posted = await step.run("post-review", async () => {
         const urls: string[] = [];
         let placed = 0;
@@ -93,6 +97,16 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
       });
       const status = !text ? (timedOut ? "timed_out" : "failed") : verdict ? "succeeded" : "failed";
       await step.run("report", async () => {
+        // Findings left go back to implement, once a round: not when review's own findings
+        // queued the latest implement run. Read here, inside the step, not between steps.
+        const findings = extracted.ok ? extracted.findings : [];
+        const next = reviewHandOff({
+          posted: posted.urls.length > 0,
+          findings: findings.length,
+          implementQueuedBy: handedOffBy(ticketRuns(ticket.id), "implement"),
+        });
+        // A run that failed waits on Oscar whatever it asked for, so its findings aren't handed back.
+        const handBack = next === "implement" && status === "succeeded";
         const errors = [
           !text ? "The agent wrote no review." : null,
           text && !verdict ? "The review has no readable verdict: each of `## Standards:` and `## Spec:` once, with PASS or CHANGES REQUESTED." : null,
@@ -107,9 +121,10 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
         const notes = text && !extracted.ok ? [`⚠️ No inline comments or questions: ${extracted.error}`] : [];
         // Posted: the review and its decisions are on the PR, so the ticket only points there.
         // Not posted: the ticket is the only place left, so it gets the cards and the folded review.
+        const back = handBack ? [`Handing ${plural(findings.length, "finding")} back to implement for one round.`, findingsFold(findings)] : [];
         const report = text
           ? posted.urls.length
-            ? [head, ...notes].join("\n\n")
+            ? [head, ...notes, ...back].join("\n\n")
             : questionReport({
                 head: [head, ...notes].join("\n\n"),
                 questions: extracted.ok ? extracted.questions : [],
@@ -120,12 +135,14 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
           : timedOut
             ? `Timed out after ${timeLimitMinutes} minutes without writing a review.${fixes}`
             : `Finished without writing a review.${fixes}`;
-        // A reviewed PR goes to merge, which decides whether it's an easy call; with no PR, there's
-        // nothing to merge, and the ticket waits on Oscar.
+        // A reviewed PR goes back to implement with its findings, or on to merge, which decides
+        // whether it's an easy call; with no PR, there's nothing to merge, and the ticket waits on
+        // Oscar. Only a hand-back is tagged: implement reads it back.
         await finish({
           runId,
           ticketId: ticket.id,
-          end: { status, next: posted.urls.length ? "merge" : "human" },
+          end: { status, next },
+          ...(handBack ? { tag: REVIEW_FINDINGS_TAG } : {}),
           text: report,
           record: { prUrls: posted.urls, reviewVerdict: verdict, ...(errors.length ? { error: errors.join(" ") } : {}) },
         });

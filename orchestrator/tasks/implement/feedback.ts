@@ -1,5 +1,6 @@
 // Feedback for an `implement` run that updates an existing PR: Oscar's unresolved review threads,
-// PR comments and ticket comments, rendered as what to change this round. The ticket stays the spec.
+// PR comments and ticket comments, and the findings a review run handed back when it queued this
+// run (tasks/review/findings.ts), rendered as what to change this round. The ticket stays the spec.
 // Pure: no I/O, so it is unit-tested in feedback.test.ts.
 import { dated, quote, type PrComment, type ReviewThread, type ThreadComment, type TicketComment } from "../../src/comments.ts";
 import { isFactoryComment, isFactoryGithubBody } from "../../src/logic.ts";
@@ -16,9 +17,12 @@ export type Feedback = {
   markdown: string;
   /** The handle the agent answers by (`T1`) → the thread's node id. */
   handles: Record<string, string>;
-  /** Whether there is anything new: threads, PR comments or ticket comments since the last run. */
+  /** Whether there is anything new: threads, PR comments or ticket comments since the last run, or review findings. */
   any: boolean;
 };
+
+const REVIEW_FINDINGS_INTRO =
+  "What the factory's review run left on the PR, after fixing what it was sure of: smells and judgement calls too. Make each change, or decline it with a reason and record that as a decision; the next review reads the PR body's Decisions. Review's **Decision needed:** questions are Oscar's to answer and aren't here. This is the review's one round: after it, a review goes on to merge.";
 
 const newerThan = (since: string | null) => (c: { createdAt: string }) => since === null || c.createdAt > since;
 
@@ -33,6 +37,8 @@ export function renderFeedback(args: {
   ticketComments: readonly TicketComment[];
   since: string | null;
   viewer: string;
+  /** The findings review handed back, when review queued this run; null otherwise. */
+  reviewFindings: string | null;
 }): Feedback {
   const { since, viewer } = args;
   const who = (c: ThreadComment) => (isFactoryGithubBody(c.body) ? "Factory" : c.author === viewer ? "Oscar" : c.author);
@@ -58,6 +64,7 @@ export function renderFeedback(args: {
     threadBlocks.length ? `### Review threads\n\n${threadBlocks.join("\n\n")}` : null,
     prComments.length ? `### PR comments\n\n${prComments.map((c) => dated(c, `${c.repo}, `)).join("\n\n")}` : null,
     fresh.length ? `### Ticket comments\n\n${fresh.map((c) => dated(c)).join("\n\n")}` : null,
+    args.reviewFindings ? `### Review findings\n\n${REVIEW_FINDINGS_INTRO}\n\n${args.reviewFindings}` : null,
   ].filter((s): s is string => s !== null);
   const any = sections.length > 0;
   if (!any) sections.push("None: no thread waits on the factory, and there are no new PR or ticket comments.");

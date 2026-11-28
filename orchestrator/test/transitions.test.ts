@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HUMAN_NEEDED_LABEL, IN_PROGRESS_LABEL } from "../src/labels.ts";
-import { finished, nextTask, pickedUp, refused, requeued, type RunEnd } from "../src/transitions.ts";
+import { finished, handedOffBy, nextTask, pickedUp, refused, requeued, type PastRun, type RunEnd } from "../src/transitions.ts";
 
 const end = (over: Partial<RunEnd> = {}): RunEnd => ({ status: "succeeded", next: "review", ...over });
 
@@ -69,5 +69,32 @@ describe("label changes", () => {
 describe("requeued", () => {
   it("takes in-progress off and leaves the task queued, so the run starts again when the factory does", () => {
     expect(requeued("implement")).toEqual({ add: ["oscar-factory:implement"], remove: [IN_PROGRESS_LABEL] });
+  });
+});
+
+describe("handedOffBy", () => {
+  const run = (task: string, next: string | null, status = "succeeded"): PastRun => ({ task, status, next });
+
+  it("names the task whose run queued the latest run of the task", () => {
+    const runs = [run("implement", "fix-ci"), run("fix-ci", "review"), run("review", "implement"), run("implement", "fix-ci"), run("fix-ci", "review")];
+    expect(handedOffBy(runs, "implement")).toBe("review");
+  });
+
+  it("is null when Oscar queued it, after a run that waited on him", () => {
+    expect(handedOffBy([run("review", "merge"), run("merge", "human"), run("implement", "fix-ci")], "implement")).toBeNull();
+  });
+
+  it("is null for the ticket's first run, or a task it has never run", () => {
+    expect(handedOffBy([run("implement", null, "running")], "implement")).toBeNull();
+    expect(handedOffBy([run("explore", "implement")], "review")).toBeNull();
+  });
+
+  it("is null after a run recorded before `next` was, or one sweep-runs closed", () => {
+    expect(handedOffBy([run("review", null), run("implement", "fix-ci")], "implement")).toBeNull();
+  });
+
+  it("skips cancelled runs: a requeued run starts over in the place of the one it replaced", () => {
+    const runs = [run("review", "implement"), run("implement", null, "cancelled"), run("implement", null, "running")];
+    expect(handedOffBy(runs, "implement")).toBe("review");
   });
 });

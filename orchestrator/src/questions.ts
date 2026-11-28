@@ -95,7 +95,7 @@ export function questionCards(questions: readonly Question[]): string {
 }
 
 /** A Linear collapsible section: the title shows, the body opens on a click. */
-function collapsed(title: string, body: string): string {
+export function collapsed(title: string, body: string): string {
   return `+++ ${title}\n\n${body.trim()}\n\n+++`;
 }
 

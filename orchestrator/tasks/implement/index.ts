@@ -1,16 +1,19 @@
 // `implement` creates or updates: with no branch on GitHub it branches from the run's base (main, or
 // a bulk branch) and opens draft PRs into it;
-// with one, it builds on the branch with Oscar's feedback and replies on Oscar's review threads.
+// with one, it builds on the branch with Oscar's feedback and replies on Oscar's review threads,
+// and with the findings a review handed back when that review queued the run (tasks/review/findings.ts).
 // It reviews and fixes its own work with `code-review`, and ends with commits and a PR body.
 // The tree of its prompt is in tasks/README.md.
 import { config } from "../../src/config.ts";
 import { branchDiff } from "../../src/git.ts";
-import { lastFinishedAt } from "../../src/db/index.ts";
+import { lastFinishedAt, ticketRuns } from "../../src/db/index.ts";
 import { publishEvidence } from "../../src/evidence.ts";
 import { openOrFindPr, prComments, replyToThread, reviewThreads, setPrBody, viewerLogin } from "../../src/github.ts";
 import { ticketComments } from "../../src/linear.ts";
 import { linkEvidence } from "../../src/logic.ts";
 import { finish, plural, prRef, type Outcome, type Prepared, type RunContext, type Task } from "../../src/task.ts";
+import { handedOffBy } from "../../src/transitions.ts";
+import { latestReviewFindings } from "../review/findings.ts";
 import { renderFeedback } from "./feedback.ts";
 import { prBody, prTitle } from "./pr.ts";
 import { PR_BODY, promptVars, renderThread } from "./prompt.ts";
@@ -44,16 +47,19 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
   const openUrls = Object.values(openPrs);
 
   // An update's feedback, acted on with the ticket still the spec: Oscar's review threads waiting
-  // on the factory, PR comments and ticket comments. "New" means since the ticket's previous run finished.
+  // on the factory, PR comments and ticket comments, and review's findings when review queued the
+  // run. "New" means since the ticket's previous run finished. The step's return keeps its shape.
   const updating = Object.keys(heads).length > 0;
   const feedback = updating
     ? await step.run("gather-feedback", async () => {
+        const comments = await ticketComments(ticket.id);
         return renderFeedback({
           threads: (await Promise.all(openUrls.map(reviewThreads))).flat(),
           prComments: (await Promise.all(openUrls.map(prComments))).flat(),
-          ticketComments: await ticketComments(ticket.id),
+          ticketComments: comments,
           since: lastFinishedAt(ticket.id, runId),
           viewer: await viewerLogin(),
+          reviewFindings: handedOffBy(ticketRuns(ticket.id), "implement") === "review" ? latestReviewFindings(comments) : null,
         });
       })
     : null;
