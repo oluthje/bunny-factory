@@ -60,9 +60,16 @@ What production does that the runner can't. A flow stopped by one is **blocked**
 
      **Screenshots are cheap; videos are not.** Every pass gets its screenshot. Videos only for defects and suspects: one for every passing flow would eat the time and the storage. A failing spec is the best evidence, since it becomes the red test when the defect is fixed: write it under `~/bunny/api/spec/qa/`, copy it into the evidence directory, and delete it from `spec/` before you finish.
 
+     **A defect's video shows the whole defect, from before its first step to its wrong result.** Someone who never saw the run should understand it with the sound off:
+     - It starts before step 1 of the defect's Steps, with the right value on screen: the price before you override it, the box before you tick it. A video that opens mid-flow, with the setup already done, shows a result but not the defect.
+     - It walks every numbered step, in order.
+     - It ends on the Actual, held until it's readable. When the defect is about what gets saved, it includes the reload that shows it.
+     - A step you can't film (a stubbed network failure, data seeded through the API) is named in the caption.
+
      Capture as `factory-capture` says, naming each file for its flow and what it shows: `flow4-price-adjustment-after-revert.png`, `defect-coupon-quote-stuck-accepted.webm`.
 6. **Each failure:**
-   - Reproduce it again from a fresh start, and count: `3/3`. A failure you can't reproduce is a suspect, not a defect.
+   - Write its numbered Steps first, then reproduce it again from a fresh start by following them, and count: `3/3`. A failure you can't reproduce is a suspect, not a defect.
+   - Record its video during one of those reproductions, from the fresh start, never on a page where you already did the setup.
    - Check it against the known defects, in the file. A match to an **open** one is not a new defect: record it with that ticket's id, and the factory comments on that ticket. A match to a **done** one is a regression: record it with the done ticket's id, and the factory files it as a new ticket that names the done one.
    - A known ticket that lists several defects is matched item by item: say which item this is.
    - A new defect or a regression gets its labels, from the label rules above.
@@ -102,7 +109,7 @@ What production does that the runner can't. A flow stopped by one is **blocked**
 
 **Expected:** …
 **Actual:** …
-**Evidence:** <file> · <file> (<what it shows>)
+**Evidence:** <file> · <file> (<what it shows>); a video's caption is its timeline, `0:00 Platform fee $200 · 0:04 adjust by 10% · 0:08 Revert → $100`
 **Where:** <repo/path:line>, or not found
 **Reproduced:** <n/m>
 **Agent notes:** spec output, console errors, a network log excerpt
@@ -129,4 +136,5 @@ After you exit, the factory resumes this session and asks for the coverage, the 
 - The findings are at the findings path, in the shape above: every flow has a row, and every defect a section with its evidence in the evidence directory.
 - Every defect and suspect a user can see in the app has a screenshot or video of it among its evidence, and every pass a screenshot when the app shows its result.
 - Every evidence file the findings name is in the evidence directory under that exact name, and none is empty: `ls -l` it and compare.
+- Every defect video starts before its defect's step 1 and ends on its Actual, and its caption's timeline matches what it shows.
 - No commits, and `git status` is clean in every repo: specs you wrote are copied to the evidence directory and deleted from `spec/`. Put throwaway scripts under `/tmp`.
