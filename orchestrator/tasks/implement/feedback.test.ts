@@ -39,7 +39,7 @@ describe("threadsWaitingOnFactory", () => {
 describe("renderFeedback", () => {
   const since = "2026-11-18T10:30:00Z";
   const render = (over: Partial<Parameters<typeof renderFeedback>[0]> = {}) =>
-    renderFeedback({ threads: [], prComments: [], ticketComments: [], since, viewer, ...over });
+    renderFeedback({ threads: [], prComments: [], ticketComments: [], since, viewer, reviewFindings: null, ...over });
 
   it("gives each waiting thread a handle and shows the conversation, factory and Oscar apart", () => {
     const f = render({ threads: [thread(), thread({ id: "PRRT_2", isResolved: true }), thread({ id: "PRRT_3", line: null })] });
@@ -91,5 +91,14 @@ describe("renderFeedback", () => {
   it("treats everything as new when the ticket has no finished run", () => {
     const f = render({ since: null, ticketComments: [{ body: "Old.", createdAt: "2020-01-01T00:00:00Z", isMe: true }] });
     expect(f.markdown).toContain("### Ticket comments");
+  });
+
+  it("takes the findings review handed back, as their own section, and counts them as new", () => {
+    const f = render({ reviewFindings: "- **Standards**, api `a.rb:3`: Possible Duplicated Code." });
+    expect(f.markdown).toContain("### Review findings\n\nWhat the factory's review run left on the PR");
+    expect(f.markdown).toContain("decline it with a reason and record that as a decision");
+    expect(f.markdown).toContain("- **Standards**, api `a.rb:3`: Possible Duplicated Code.");
+    expect(f.handles).toEqual({});
+    expect(f.any).toBe(true);
   });
 });

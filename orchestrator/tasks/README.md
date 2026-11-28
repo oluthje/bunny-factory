@@ -21,7 +21,7 @@ The engine that runs every task is in `src/`, and knows no task by name: the con
 
 Runs start only from a ticket's `oscar-factory:<task>` label, and every run ends by moving the ticket's labels on. A task with a `clock` doesn't change that: on its cron the factory files a ticket with the task's label (`src/functions/clock.ts`), and `pick-up-tickets` starts the run. Each task decides what comes next (its `conclude` sets `next`: a task, `human` to wait on Oscar, or `done`), and `src/transitions.ts` moves the labels, holding back any run that didn't succeed. A task's `prepare` can also end the run before any runner, with a `Stop`.
 
-The chain: `explore` (easy call) → `implement` (pushed commits) → `fix-ci` (CI green) → `review` (posted on a PR) → `merge` (merged: done). While CI is red, `fix-ci` fixes it and hands the ticket back to itself to wait for CI again, up to 3 fixes per `implement` run. When a PR conflicts with its base, or is behind it, `merge` hands it to `resolve`, which merges the base in and hands it straight back to `merge`. Oscar's flag `oscar-factory:skip-review`, on a ticket or on its parent, takes `review` out of the chain: `fix-ci` hands green CI straight to `merge`.
+The chain: `explore` (easy call) → `implement` (pushed commits) → `fix-ci` (CI green) → `review` (posted on a PR) → `merge` (merged: done). A review that leaves findings, smells included, hands them back to `implement` once: that round goes through `fix-ci` and `review` again, and its review goes on to `merge` whatever it leaves. While CI is red, `fix-ci` fixes it and hands the ticket back to itself to wait for CI again, up to 3 fixes per `implement` run. When a PR conflicts with its base, or is behind it, `merge` hands it to `resolve`, which merges the base in and hands it straight back to `merge`. Oscar's flag `oscar-factory:skip-review`, on a ticket or on its parent, takes `review` out of the chain: `fix-ci` hands green CI straight to `merge`.
 
 The deepen tasks sit before it: `deepen-scan` (files a ticket per strong candidate) → `deepen-refute` on each (a verdict, then waits on Oscar). Oscar grills through a candidate with `/factory-deepen-grill` and hands its ticket to `implement`, or cancels it.
 
@@ -31,7 +31,7 @@ The QA tasks stand apart: they test a branch and change no code. A `qa-plan` run
 
 Starts from: the `oscar-factory:implement` label. The factory picks one of two modes:
 - **create** when the ticket's branch isn't on GitHub yet: it branches from `main`.
-- **update** when it is: it builds on the branch and acts on Oscar's feedback, with the ticket still the spec. The feedback is Oscar's unresolved review threads where Oscar has the last word, plus Oscar's PR comments and ticket comments. Where an item contradicts the ticket, the agent follows the item and records the conflict as a decision.
+- **update** when it is: it builds on the branch and acts on Oscar's feedback, with the ticket still the spec. The feedback is Oscar's unresolved review threads where Oscar has the last word, plus Oscar's PR comments and ticket comments, plus, when a `review` run queued this one, the findings it handed back (`review/findings.ts`, read from its `review findings` ticket comment). Where an item contradicts the ticket, the agent follows the item and records the conflict as a decision.
 
 Ends with: commits and a PR body. The factory pushes without force, opens a draft PR per newly changed repo, and replaces the body of the open ones. A repo whose branch ends with no diff from its base gets no PR (an update that reverted an earlier attempt leaves one). On an update it also posts a reply on each thread. If the run left a diff in a repo, the ticket's label becomes `oscar-factory:fix-ci`, which waits for CI before review.
 
@@ -92,7 +92,7 @@ fix-ci/prompt.md             each red PR's failed checks, with their log excerpt
 
 Starts from: the `oscar-factory:review` label, which a `fix-ci` run that found CI green sets, or Oscar does.
 
-Ends with: fix commits and a review file. The factory pushes the fixes, posts the review, and marks the PRs ready for review, skipping any closed during the run. If it posted on a PR, the ticket's label becomes `oscar-factory:merge`, whatever the verdict: merge weighs the findings itself. With no PR to post on, the ticket waits on Oscar.
+Ends with: fix commits and a review file. The factory pushes the fixes, posts the review, and marks the PRs ready for review, skipping any closed during the run. If it posted on a PR and left findings, smells and judgement calls included but not its "Decision needed" ones, it hands them back: the ticket gets them in a comment tagged `review findings`, and its label becomes `oscar-factory:implement`. It does that once a round: when a review's hand-back queued the latest `implement` run (`handedOffBy`, from each run's recorded `next`), the label becomes `oscar-factory:merge`, as it does when nothing is left, whatever the verdict: merge weighs the findings itself. With no PR to post on, the ticket waits on Oscar.
 
 It fixes only the findings it's sure of and comments on the rest. It runs specs, so it starts the Bunny stack and gets `factory-stack`. It gets no browser.
 
@@ -111,13 +111,14 @@ review/prompt.md
 
 review/extract.md             not called by the agent: the factory resumes the session with it after
                                     the run, under `claude --json-schema`, for the findings it left that
-                                    point at a line and its "Decision needed" findings as question cards,
+                                    point at a line, every finding it left but its "Decision needed" ones
+                                    (for implement), and those as question cards,
                                     checked again with the same zod schema (`review.ts`). If that fails,
                                     it resumes again with the error, up to 2 more times.
                                     After pushing the fixes, it posts one GitHub review per open PR on the
                                     new head: the review as its body, those findings as inline comments (any
                                     outside the diff are dropped). The ticket gets one line pointing at the
-                                    PRs. Only with no PR to post on do the question cards and the folded
+                                    PRs, and the findings it hands back to implement, folded. Only with no PR to post on do the question cards and the folded
                                     review go on the ticket.
 ```
 

@@ -51,7 +51,7 @@ The retro reads this list.
 
 Take the findings from the `code-review` report; don't merge or rerank them across the two axes. Replace the placeholder text in each section: in the last, one line per rule, naming the hunk that made you want it, or `None.`
 
-After you exit, the factory resumes this session and asks for the findings you left that point at a line, to post as inline comments on the PR, and for each **Decision needed:** finding as a question card. Then it pushes your fixes and marks the PRs ready for review.
+After you exit, the factory resumes this session and asks for the findings you left that point at a line, to post as inline comments on the PR, for every finding you left but the **Decision needed:** ones, and for each **Decision needed:** finding as a question card. Then it pushes your fixes and marks the PRs ready for review. The findings you left, smells and judgement calls too, go back to an implement run, which makes each change or declines it with a reason in the PR's Decisions; a review of that round goes on to merge. So write each finding so it can be acted on without you: what's wrong, what it breaks, and what to do instead.
 
 ## Finish line
 

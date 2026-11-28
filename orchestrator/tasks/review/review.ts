@@ -1,5 +1,6 @@
 // The review's machine-readable parts: the verdict in review.md, the findings it left as inline
-// comments, the questions it leaves for Oscar, and the review as the factory posts it. Pure: no
+// comments, every finding it left for implement to act on (findings.ts hands them over), the
+// questions it leaves for Oscar, and the review as the factory posts it. Pure: no
 // I/O, so it is unit-tested in review.test.ts.
 import { z } from "zod/v4";
 import { questionsSchema, type Question } from "../../src/questions.ts";
@@ -7,6 +8,7 @@ import { markForGithub, type Ticket } from "../../src/logic.ts";
 import { parseStructuredOutput, structuredRetryPrompt, toCliJsonSchema } from "../../src/structured.ts";
 
 export const VERDICTS = ["PASS", "CHANGES REQUESTED"] as const;
+export const AXES = ["standards", "spec"] as const;
 export type AxisVerdict = (typeof VERDICTS)[number];
 export type Verdict = { standards: AxisVerdict; spec: AxisVerdict };
 
@@ -32,8 +34,8 @@ export function verdictLine(v: Verdict): string {
 }
 
 /**
- * The findings the review left, one per line it comments on, and its **Decision needed:** findings
- * as questions. `repos` are the repos it reviewed.
+ * The findings the review left, one per line it comments on; every finding it left but its
+ * **Decision needed:** ones, for implement; and those as questions. `repos` are the repos it reviewed.
  */
 export function reviewExtractionSchema(repos: readonly [string, ...string[]]) {
   return z
@@ -57,6 +59,25 @@ export function reviewExtractionSchema(repos: readonly [string, ...string[]]) {
           }),
         )
         .describe("One entry per finding in the review that points at a file and line. Empty is fine."),
+      findings: z
+        .array(
+          z.strictObject({
+            axis: z.enum(AXES).describe("The section the finding is under: `## Standards` or `## Spec`."),
+            repo: z.enum(repos).describe("The repo the finding is in."),
+            where: z
+              .string()
+              .min(1)
+              .nullable()
+              .describe("`path:line` or `path`, relative to the repo root, as the review gives it. Null for a finding with no place, such as a missing test."),
+            body: z
+              .string()
+              .min(1)
+              .describe("The finding as the review wrote it, in Markdown: what's wrong, the standard or ticket line it cites, and what to do instead."),
+          }),
+        )
+        .describe(
+          "Every finding the review left under `## Standards` or `## Spec`, worst first, with or without a line: smells and judgement calls too. Not the ones under `## Fixed`, and not the **Decision needed:** ones, which are questions. An implement run acts on these next. Empty when the review left none.",
+        ),
       questions: questionsSchema,
     })
     .describe("The review's inline comments and questions.");
@@ -64,6 +85,7 @@ export function reviewExtractionSchema(repos: readonly [string, ...string[]]) {
 
 export type ReviewExtraction = z.infer<ReturnType<typeof reviewExtractionSchema>>;
 export type InlineComment = ReviewExtraction["comments"][number];
+export type Finding = ReviewExtraction["findings"][number];
 
 /** The JSON Schema handed to `claude --json-schema`. */
 export function reviewExtractionJsonSchema(repos: readonly [string, ...string[]]): string {
@@ -75,14 +97,14 @@ export function parseReviewExtraction(
   resultJson: string,
   repos: readonly [string, ...string[]],
   stderr = "",
-): { ok: true; comments: InlineComment[]; questions: Question[] } | { ok: false; error: string } {
+): { ok: true; comments: InlineComment[]; findings: Finding[]; questions: Question[] } | { ok: false; error: string } {
   const parsed = parseStructuredOutput(resultJson, reviewExtractionSchema(repos), { pass: "The extraction pass", noun: "comments" }, stderr);
   return parsed.ok ? { ok: true, ...parsed.value } : parsed;
 }
 
 /** The prompt for a retried extraction: the same session, told what was wrong with its last answer. */
 export function extractionRetryPrompt(error: string): string {
-  return structuredRetryPrompt(error, "Answer again with the findings that point at a line and the questions, in the same structure.");
+  return structuredRetryPrompt(error, "Answer again with the findings that point at a line, every finding left but the Decision needed ones, and the questions, in the same structure.");
 }
 
 /**
