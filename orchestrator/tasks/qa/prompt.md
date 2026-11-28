@@ -62,7 +62,7 @@ What production does that the runner can't. A flow stopped by one is **blocked**
 
      **A defect's video shows the whole defect, from before its first step to its wrong result.** Someone who never saw the run should understand it with the sound off:
      - It starts before step 1 of the defect's Steps, with the right value on screen: the price before you override it, the box before you tick it. A video that opens mid-flow, with the setup already done, shows a result but not the defect.
-     - It walks every numbered step, in order.
+     - It walks every numbered step, in order, each step's subtitle naming it, such as "Step 2, adjust by 10%: watch the total". The last subtitle states the Actual.
      - It ends on the Actual, held until it's readable. When the defect is about what gets saved, it includes the reload that shows it.
      - A step you can't film (a stubbed network failure, data seeded through the API) is named in the caption.
 
