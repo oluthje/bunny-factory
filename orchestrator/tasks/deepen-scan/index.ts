@@ -62,6 +62,8 @@ async function prepare({ step, runId, ticket, timeLimitMinutes }: RunContext): P
   return {
     vars: promptVars(earlier),
     outputs: { candidates: CANDIDATES, report: REPORT },
+    inputs: {},
+    followUp: null,
     pass: {
       schema: scanResultJsonSchema(),
       parse: (text, stderr) => parseScanResult(text, stderr),

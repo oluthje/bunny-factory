@@ -98,6 +98,8 @@ async function prepare({ step, runId, ticket, branch, base, heads, openPrs, time
   return {
     vars: promptVars(context),
     outputs: { verdict: VERDICT },
+    inputs: {},
+    followUp: null,
     pass: {
       schema: mergeVerdictJsonSchema(prRepos),
       parse: (text, stderr) => parseMergeVerdict(text, prRepos, stderr),

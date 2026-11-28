@@ -51,7 +51,8 @@ export type Task = {
 
 /**
  * A watch on a family of tickets. When a sub-ticket of a ticket labelled `flag` changes (its labels,
- * its state, a comment or a reply), Linear's webhook says so, and the engine
+ * its state, a comment or a reply), or a ticket related to one does (its priority, its state),
+ * Linear's webhook says so, and the engine
  * (functions/watch.ts) calls `changed` with the parent, once per burst of changes. It starts no
  * run: it reads the family and may post on the parent.
  */
@@ -119,6 +120,17 @@ export type Pass = {
   needs?: string;
 };
 
+/**
+ * A second structured pass, after the first passed and before the runner is gone: the task reads
+ * the first pass's output and may ask the same session one more question, from what the orchestrator
+ * has learned since (such as tickets other runs filed meanwhile).
+ * - `ask`: gets the first pass's output; returns the question, its schema and checks, or null to ask
+ *   nothing. Its I/O goes in steps of its own, as `prepare`'s does.
+ */
+export type FollowUp = {
+  ask: (structured: string) => Promise<(Pass & { prompt: string }) | null>;
+};
+
 /** How the run went, for the task's `conclude`. */
 export type Outcome = {
   /** Each file the task asked for in `outputs`, by the same key; empty when the agent wrote none. */
@@ -127,6 +139,8 @@ export type Outcome = {
   structured: string;
   /** The last error of the structured pass, or null when it passed or didn't run. */
   passError: string | null;
+  /** The follow-up pass's output and last error, or null when none was asked. */
+  followUp: { structured: string; passError: string | null } | null;
   timedOut: boolean;
   /** The repos the run pushed new commits to, each repo's head after the push, and how many commits. */
   pushed: string[];
@@ -142,7 +156,13 @@ export type Prepared = {
   vars: Record<string, string>;
   /** Files the agent writes, by key → path on the runner, collected after the run for `conclude`. */
   outputs: Record<string, string>;
+  /**
+   * Files the run reads, by path on the runner → content, uploaded before it starts: inputs too big
+   * for the prompt, which the prompt points at instead.
+   */
+  inputs: Record<string, string>;
   pass: Pass | null;
+  followUp: FollowUp | null;
   /** After the push: posts the task's result, then `finish`es the run. */
   conclude: (outcome: Outcome) => Promise<Concluded>;
 };

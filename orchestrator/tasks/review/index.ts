@@ -46,6 +46,8 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
   return {
     vars: promptVars(reviewedPrBody),
     outputs: { review: REVIEW },
+    inputs: {},
+    followUp: null,
     // The findings it left that point at a line, for inline comments.
     pass: {
       schema: reviewExtractionJsonSchema(repos),

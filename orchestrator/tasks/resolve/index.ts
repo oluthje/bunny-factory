@@ -38,6 +38,8 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, op
   return {
     vars: promptVars(prs),
     outputs: { resolution: RESOLUTION },
+    inputs: {},
+    followUp: null,
     pass: null,
 
     conclude: async ({ files, timedOut, pushed, commits }: Outcome) => {

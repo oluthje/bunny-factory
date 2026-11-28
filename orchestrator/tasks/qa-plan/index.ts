@@ -100,6 +100,8 @@ async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunConte
   return {
     vars: promptVars({ thread, releaseChanges: renderReleaseChanges(base, releaseChanges), knownDefects: renderKnownDefects(known), runnerGaps }),
     outputs: { proposals: PROPOSALS },
+    inputs: {},
+    followUp: null,
     pass: {
       schema: proposalsJsonSchema(),
       parse: (text, stderr) => parseProposals(text, replied, stderr),

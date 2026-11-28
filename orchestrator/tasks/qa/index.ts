@@ -61,6 +61,8 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
       runnerGaps,
     }),
     outputs: { findings: FINDINGS },
+    inputs: {},
+    followUp: null,
     pass: {
       schema: qaResultJsonSchema(),
       parse: (text, stderr) => parseQaResult(text, new Set(knownByRef.keys()), stderr),
