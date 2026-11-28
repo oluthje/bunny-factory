@@ -43,6 +43,22 @@ export function nextTask(end: RunEnd): Next {
   return end.status === "succeeded" ? end.next : "human";
 }
 
+/** A run as `handedOffBy` reads it: the ticket's runs, oldest first. */
+export type PastRun = { task: string; status: string; next: string | null };
+
+/**
+ * The task whose run handed the ticket to its latest run of `task`, or null when something else
+ * queued that run: Oscar's label, or a run from before `next` was recorded. `runs` are the ticket's
+ * runs, oldest first; cancelled runs are skipped, since a requeued run starts over in its place.
+ * A task that loops on another reads it: did review hand this implement run its findings?
+ */
+export function handedOffBy(runs: readonly PastRun[], task: string): string | null {
+  const counted = runs.filter((r) => r.status !== "cancelled");
+  const at = counted.findLastIndex((r) => r.task === task);
+  const before = at > 0 ? counted[at - 1]! : null;
+  return before?.next === task ? before.task : null;
+}
+
 /** The most runs of one task a ticket gets; past it, Oscar has to step in. */
 export const LOOP_CAP = 5;
 

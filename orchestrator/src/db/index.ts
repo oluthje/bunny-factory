@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { and, count, desc, eq, gt, inArray, isNotNull, max, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, max, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { config } from "../config.ts";
 import type { FactoryState } from "../logic.ts";
+import type { PastRun } from "../transitions.ts";
 import { cursors, factoryState, runs } from "./schema.ts";
 
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -65,6 +66,14 @@ export function countRunsSince(ticketId: string, task: string, since: string): n
       .where(and(eq(runs.ticketId, ticketId), eq(runs.task, task), ne(runs.status, "cancelled"), gt(runs.createdAt, from)))
       .get()?.n ?? 0
   );
+}
+
+/** The ticket's runs, oldest first, as `handedOffBy` (transitions.ts) reads them. */
+export function ticketRuns(ticketId: string): PastRun[] {
+  return db.select({ task: runs.task, status: runs.status, next: runs.next }).from(runs)
+    .where(eq(runs.ticketId, ticketId))
+    .orderBy(asc(runs.createdAt))
+    .all();
 }
 
 /** When the ticket's latest finished run, other than this one, finished; null if none has. */

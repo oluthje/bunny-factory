@@ -20,6 +20,11 @@ export const runs = sqliteTable("runs", {
   /** A review run's verdict, read from its fixed headings. Null for other tasks, or a review with none. */
   reviewVerdict: text("review_verdict", { mode: "json" }).$type<Record<string, string>>(),
   error: text("error"),
+  /**
+   * What the run handed the ticket to, as the labels saw it (`nextTask`): a task, `human`,
+   * `human-review` or `done`. Null for a run still in flight, one sweep-runs closed, or one older than the column.
+   */
+  next: text("next"),
   createdAt: text("created_at").notNull(),
   /**
    * The last time Inngest called the run's function: every step and every wake from a sleep. A run

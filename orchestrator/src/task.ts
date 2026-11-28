@@ -208,7 +208,7 @@ export async function finish(args: {
 }): Promise<void> {
   const { runId, ticketId, end, text, record, tag } = args;
   if (end.status !== "cancelled" && runStatus(runId) === "cancelled") return;
-  updateRun(runId, { ...record, status: end.status, finishedAt: new Date().toISOString() });
+  updateRun(runId, { ...record, status: end.status, next: nextTask(end), finishedAt: new Date().toISOString() });
   await comment(ticketId, linearComment(`${text}\n\n${handoffLine(end)}`, runId, tag));
   await applyLabels(ticketId, finished(runTask(runId) as TaskName, end));
   if (nextTask(end) === "human-review") await moveToReview(ticketId);
