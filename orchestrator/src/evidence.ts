@@ -32,17 +32,6 @@ export async function extractEvidence(runDir: string): Promise<string> {
   return dir;
 }
 
-/**
- * The file to upload for a reference. Runs now reference their `.webm` recordings directly; a `.gif`
- * reference, from runs and backfills made before that, falls back to the `.webm` beside it.
- */
-function resolve(dir: string, file: string): string | null {
-  const exact = path.join(dir, file);
-  if (fs.existsSync(exact)) return exact;
-  const webm = exact.replace(/\.gif$/i, ".webm");
-  return webm !== exact && fs.existsSync(webm) ? webm : null;
-}
-
 export type PublishedEvidence = {
   /** Referenced file name → Linear asset URL. */
   urls: Record<string, string>;
@@ -55,7 +44,7 @@ export const isVideo = (file: string) => /\.(webm|mp4)$/i.test(file);
 /** An image, which Linear shows inline. */
 export const isImage = (file: string) => /\.(png|jpe?g|gif)$/i.test(file);
 
-/** A file uploaded to Linear: its asset URL, and the name it went up under (a `.gif` reference uploads its `.webm`). */
+/** A file uploaded to Linear: its asset URL, and the name it went up under. */
 export type Uploaded = { url: string; name: string };
 
 /**
@@ -66,8 +55,8 @@ export async function uploadEvidence(runDir: string, files: readonly string[]): 
   const dir = await extractEvidence(runDir);
   const uploads: Record<string, Uploaded> = {};
   for (const file of new Set(files)) {
-    const local = resolve(dir, file);
-    if (!local) continue;
+    const local = path.join(dir, file);
+    if (!fs.existsSync(local)) continue;
     const name = path.basename(local);
     const ext = path.extname(local).toLowerCase();
     uploads[file] = { url: await uploadFile(fs.readFileSync(local), name, CONTENT_TYPES[ext] ?? "application/octet-stream"), name };

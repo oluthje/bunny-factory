@@ -101,7 +101,7 @@ Found by QA of `production` in [REC-8927](…) · High · Invoices › Refunds
 **Expected:** one credit note, second click ignored
 **Actual:** two credit notes for the full amount
 
-**Evidence:** double-refund.webm · refund_twice_spec.rb (fails: expected 1, got 2)
+**Evidence:** double-refund.mp4 · refund_twice_spec.rb (fails: expected 1, got 2)
 **Where:** api/app/services/refund_invoice.rb:41, app/src/invoices/RefundModal.tsx:88
 **Reproduced:** 3/3
 

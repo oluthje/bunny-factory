@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# One image of 16 frames from a video, to look at with the Read tool instead of watching it.
+#
+#   contact-sheet <video> [--tail <seconds>]   the whole video, or only its last <seconds>
+#
+# Prints the sheet's path. Sheets go to /tmp/contact-sheets, never the evidence directory.
+set -euo pipefail
+video=${1:?usage: contact-sheet <video> [--tail <seconds>]}
+tail=""; [[ ${2:-} == --tail ]] && tail=${3:?--tail needs seconds}
+duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$video")
+start=0; [[ -n $tail ]] && start=$(awk -v d="$duration" -v t="$tail" 'BEGIN { s = d - t; print (s > 0 ? s : 0) }')
+fps=$(awk -v d="$duration" -v s="$start" 'BEGIN { l = d - s; print (l > 0 ? 16 / l : 1) }')
+mkdir -p /tmp/contact-sheets
+sheet=/tmp/contact-sheets/$(basename "${video%.*}")${tail:+-tail$tail}.png
+ffmpeg -y -loglevel error -ss "$start" -i "$video" \
+  -vf "fps=$fps,scale=480:-1,drawtext=text='%{pts\:hms}':x=6:y=6:fontsize=18:fontcolor=white:box=1:boxcolor=black@0.6,tile=4x4" \
+  -frames:v 1 "$sheet"
+echo "$sheet"

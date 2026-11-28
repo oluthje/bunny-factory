@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Records the virtual display (bunny-stack display, 1920x1080) to an mp4, whatever drives the browser on it.
+#
+#   record-screen start <out.mp4>   start recording; one recording at a time
+#   record-screen stop              hold the final state 1.5 s, stop, and print the file
+#
+# ffmpeg reads its stdin from a FIFO held open between the two calls, so stop can send it `q`:
+# a killed ffmpeg leaves an mp4 with no index, which nothing can play.
+set -euo pipefail
+STATE=/tmp/record-screen
+die() { echo "record-screen: $*" >&2; exit 1; }
+
+case ${1:-} in
+  start)
+    out=${2:?usage: record-screen start <out.mp4>}
+    [[ ! -f $STATE/ffmpeg.pid ]] || ! kill -0 "$(<"$STATE/ffmpeg.pid")" 2>/dev/null || die "already recording $(<"$STATE/out")"
+    rm -rf "$STATE"; mkdir -p "$STATE" "$(dirname "$out")"
+    display=$(bunny-stack display)
+    mkfifo "$STATE/fifo"
+    setsid sleep infinity >"$STATE/fifo" </dev/null &
+    echo $! >"$STATE/holder.pid"
+    setsid ffmpeg -y -loglevel error -f x11grab -framerate 15 -video_size 1920x1080 -i "$display" \
+      -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p -movflags +faststart "$out" \
+      <"$STATE/fifo" >"$STATE/ffmpeg.log" 2>&1 &
+    echo $! >"$STATE/ffmpeg.pid"
+    realpath "$out" >"$STATE/out"
+    sleep 0.5
+    if ! kill -0 "$(<"$STATE/ffmpeg.pid")" 2>/dev/null; then
+      kill "$(<"$STATE/holder.pid")" 2>/dev/null || true; rm -f "$STATE/ffmpeg.pid"
+      die "ffmpeg exited: $(cat "$STATE/ffmpeg.log")"
+    fi
+    ;;
+  stop)
+    [[ -f $STATE/ffmpeg.pid ]] || die "not recording"
+    pid=$(<"$STATE/ffmpeg.pid")
+    sleep 1.5
+    # Only a live ffmpeg reads the FIFO; writing to one with no reader would block forever.
+    kill -0 "$pid" 2>/dev/null && timeout 5 bash -c "printf q >'$STATE/fifo'" || true
+    for _ in $(seq 1 100); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    kill -0 "$pid" 2>/dev/null && { kill -INT "$pid"; sleep 2; }
+    kill "$(<"$STATE/holder.pid")" 2>/dev/null || true
+    out=$(<"$STATE/out"); rm -f "$STATE/ffmpeg.pid"
+    [[ -s $out ]] || die "no video written: $(cat "$STATE/ffmpeg.log")"
+    echo "$out"
+    ;;
+  *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

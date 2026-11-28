@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Warm snapshot: the base image (Dockerfile) plus the nine repos at main, gems, node_modules,
-# Playwright's Chromium, and migrated + seeded dev databases and empty test databases.
+# Playwright's Chromium, integration-tests' gems, and migrated + seeded dev databases and empty test databases.
 # Built on the Mac by build-snapshot.sh, never inside a sandbox: Tier 1/2 sandboxes can't reach
 # gems.graphql.pro, so a cold `bundle install` there fails.
 #
@@ -49,6 +49,16 @@ RUN --mount=type=secret,id=gh_token,mode=0444,required=true \
     export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
       GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$tok" | base64 -w0)"; unset tok; \
     cd bunny/api && bundle install --jobs 6 --quiet
+
+# integration-tests' gems (all public), on its own Ruby: bunny-stack cucumber runs the suite.
+USER root
+RUN set -eu; want=$(tr -d '[:space:]' </home/daytona/bunny/integration-tests/.ruby-version); \
+    have=$(/opt/ruby-it/bin/ruby -e 'print RUBY_VERSION'); \
+    [ "$want" = "$have" ] || { echo "integration-tests wants Ruby $want, the base has $have: bump IT_RUBY_VERSION"; exit 1; }; \
+    bv=$(awk '/^BUNDLED WITH/{getline; print $1}' /home/daytona/bunny/integration-tests/Gemfile.lock); \
+    /opt/ruby-it/bin/gem install -N bundler -v "$bv"
+USER daytona
+RUN cd bunny/integration-tests && PATH=/opt/ruby-it/bin:$PATH bundle install --jobs 6 --quiet
 
 # node_modules (all @bunnyapp packages are public on npm) and the Chromium build that app's
 # pinned Playwright expects (vitest browser mode for test:stories).

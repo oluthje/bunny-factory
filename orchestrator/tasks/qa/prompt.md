@@ -66,7 +66,7 @@ What production does that the runner can't. A flow stopped by one is **blocked**
      - It ends on the Actual, held until it's readable. When the defect is about what gets saved, it includes the reload that shows it.
      - A step you can't film (a stubbed network failure, data seeded through the API) is named in the caption.
 
-     Capture as `factory-capture` says, naming each file for its flow and what it shows: `flow4-price-adjustment-after-revert.png`, `defect-coupon-quote-stuck-accepted.webm`.
+     Capture as `factory-capture` says, naming each file for its flow and what it shows: `flow4-price-adjustment-after-revert.png`, `defect-coupon-quote-stuck-accepted.mp4`.
 6. **Each failure:**
    - Write its numbered Steps first, then reproduce it again from a fresh start by following them, and count: `3/3`. A failure you can't reproduce is a suspect, not a defect.
    - Record its video during one of those reproductions, from the fresh start, never on a page where you already did the setup.

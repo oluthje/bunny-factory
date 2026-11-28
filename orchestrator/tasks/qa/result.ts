@@ -14,7 +14,7 @@ const knownItem = z
 const evidenceSchema = z
   .array(
     z.strictObject({
-      file: z.string().min(1).describe("The file's name in the evidence directory, such as `double-refund.webm` or `create-subscription.txt`."),
+      file: z.string().min(1).describe("The file's name in the evidence directory, such as `double-refund.mp4` or `create-subscription.txt`."),
       note: z.string().describe("What it shows, when the name doesn't say, such as `fails: expected 1, got 2`. Empty otherwise. A video always has one: its timeline, such as `0:00 Platform fee $200 · 0:04 adjust by 10% · 0:08 Revert → $100`."),
     }),
   )
