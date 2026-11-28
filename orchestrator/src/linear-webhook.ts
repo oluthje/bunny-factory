@@ -3,14 +3,14 @@
 // LINEAR_CHANGED event; pick-up-tickets (functions/pick-up-tickets.ts) does the rest. The payload
 // says nothing the pickup relies on: each pass fetches what changed since its cursor, so a webhook
 // only says when to look.
-// A change to a sub-ticket also goes to any task watching its parent (`Task.watch`): the handler asks
-// Linear for the parent's labels itself, so a change no task watches sends no event beyond
-// LINEAR_CHANGED.
+// A change to a sub-ticket also goes to any task watching its parent (`Task.watch`), and so does a
+// change to a ticket related to a sub-ticket (its priority, its state): the handler asks Linear for
+// the parents' labels itself, so a change no task watches sends no event beyond LINEAR_CHANGED.
 import type http from "node:http";
 import { LinearWebhookClient } from "@linear/sdk/webhooks";
 import { config } from "./config.ts";
 import { inngest, LINEAR_CHANGED, SUB_TICKET_CHANGED } from "./inngest.ts";
-import { ticketParent } from "./linear.ts";
+import { ticketFamilies, ticketParent } from "./linear.ts";
 import { TASKS, type TaskName } from "./tasks.ts";
 
 /**
@@ -32,20 +32,21 @@ export function linearWebhookHandler(): ((req: http.IncomingMessage, res: http.S
       await inngest.send({ name: LINEAR_CHANGED, data: { source: "webhook", type: payload.type, action: payload.action } });
       // A watcher that can't be told never fails the delivery: LINEAR_CHANGED went out, and a retry
       // would only send it again. The family's next change tells it.
-      await tellWatchers(changedSubTicket(payload)).catch((err) => console.warn(`Couldn't tell the watchers of a ${payload.type} change: ${(err as Error).message}`));
+      await tellWatchers(changedTicket(payload)).catch((err) => console.warn(`Couldn't tell the watchers of a ${payload.type} change: ${(err as Error).message}`));
     });
   }
   return handler;
 }
 
 /**
- * The ticket a change may be a sub-ticket's change on: an issue that has a parent, or the ticket a
- * comment is on (the payload doesn't say whether that one has a parent). Null for anything else.
+ * The ticket a change may matter to a watched family through: a changed issue (a sub-ticket, or a
+ * ticket related to one), or the ticket a comment is on (the payload doesn't say whether that one has
+ * a parent). Null for anything else.
  */
-export function changedSubTicket(payload: { type: string; data: unknown }): string | null {
-  const data = (payload.data ?? {}) as { id?: string; parentId?: string | null; issueId?: string | null };
-  if (payload.type === "Issue") return data.parentId && data.id ? data.id : null;
-  if (payload.type === "Comment") return data.issueId ?? null;
+export function changedTicket(payload: { type: string; data: unknown }): { ticketId: string; kind: "issue" | "comment" } | null {
+  const data = (payload.data ?? {}) as { id?: string; issueId?: string | null };
+  if (payload.type === "Issue") return data.id ? { ticketId: data.id, kind: "issue" } : null;
+  if (payload.type === "Comment") return data.issueId ? { ticketId: data.issueId, kind: "comment" } : null;
   return null;
 }
 
@@ -60,12 +61,17 @@ export function watchersOf(labels: readonly string[]): TaskName[] {
   return WATCHERS.filter((w) => labels.includes(w.flag)).map((w) => w.task);
 }
 
-/** Sends SUB_TICKET_CHANGED to each task watching the ticket's parent. */
-async function tellWatchers(ticketId: string | null): Promise<void> {
-  if (!ticketId || !WATCHERS.length) return;
-  const parent = await ticketParent(ticketId);
-  if (!parent) return;
-  for (const task of watchersOf(parent.labels)) {
-    await inngest.send({ name: SUB_TICKET_CHANGED, data: { task, parent: { id: parent.id, identifier: parent.identifier } } });
+/**
+ * Sends SUB_TICKET_CHANGED to each task watching a family the ticket belongs to: its parent's, and,
+ * for a change to the ticket itself, the family of each ticket it's related to. A comment counts
+ * only on a sub-ticket: what's said on a related ticket doesn't change the family.
+ */
+async function tellWatchers(changed: { ticketId: string; kind: "issue" | "comment" } | null): Promise<void> {
+  if (!changed || !WATCHERS.length) return;
+  const parents = changed.kind === "issue" ? await ticketFamilies(changed.ticketId) : [await ticketParent(changed.ticketId)].filter((p) => p !== null);
+  for (const parent of parents) {
+    for (const task of watchersOf(parent.labels)) {
+      await inngest.send({ name: SUB_TICKET_CHANGED, data: { task, parent: { id: parent.id, identifier: parent.identifier } } });
+    }
   }
 }
