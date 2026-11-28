@@ -58,14 +58,13 @@ const CATCH_UP_LOG_TAIL_CHARS = 1300;
 const RUN_OVERHEAD_MINUTES =
   (CATCH_UP_POLLS * 15) / 60 + (2 * (STRUCTURED_RETRIES + 1) * PASS_TIMEOUT_SECONDS) / 60 + 30;
 
-/** Playwright MCP, pointed at the snapshot's Chromium. Screenshots and videos land in the evidence dir; `devtools` adds the video tools. */
+/** Playwright MCP, installed and pinned in the snapshot, pointed at its Chromium. Screenshots and videos land in the evidence dir; `devtools` adds the video tools. */
 const MCP_CONFIG = {
   mcpServers: {
     playwright: {
-      command: "npx",
+      command: "playwright-mcp",
       args: [
-        "-y", "@playwright/mcp@latest", "--headless", "--browser", "chromium",
-        "--executable-path", "/home/daytona/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+        "--headless", "--browser", "chromium", "--executable-path", "/usr/local/bin/chromium",
         "--isolated", "--output-dir", EVIDENCE_DIR, "--viewport-size", "1440,900", "--caps", "devtools",
       ],
     },

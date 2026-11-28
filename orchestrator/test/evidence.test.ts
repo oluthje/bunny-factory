@@ -7,7 +7,7 @@ const body = `## Evidence
 | --- | --- |
 | ![Before: Kind column](evidence/before-kind-column.png) | ![After: Kind column](evidence/after-kind-column.png) |
 
-![Before: submit flow](/home/daytona/artifacts/evidence/before-submit.gif)
+![Before: submit flow](/home/daytona/artifacts/evidence/before-submit.mp4)
 `;
 
 describe("evidenceRefs", () => {
@@ -15,7 +15,7 @@ describe("evidenceRefs", () => {
     expect(evidenceRefs(body)).toEqual([
       { alt: "Before: Kind column", file: "before-kind-column.png" },
       { alt: "After: Kind column", file: "after-kind-column.png" },
-      { alt: "Before: submit flow", file: "before-submit.gif" },
+      { alt: "Before: submit flow", file: "before-submit.mp4" },
     ]);
   });
 
@@ -29,7 +29,7 @@ describe("linkEvidence", () => {
     const out = linkEvidence(body, {
       "before-kind-column.png": "https://uploads.linear.app/a",
       "after-kind-column.png": "https://uploads.linear.app/b",
-      "before-submit.gif": "https://uploads.linear.app/c",
+      "before-submit.mp4": "https://uploads.linear.app/c",
     });
     expect(out).toContain("| [🖼 Before: Kind column](https://uploads.linear.app/a) | [🖼 After: Kind column](https://uploads.linear.app/b) |");
     expect(out).toContain("[▶ Before: submit flow](https://uploads.linear.app/c)");

@@ -95,11 +95,11 @@ The **`sweep-runs` cron** (every 5 minutes) cleans up after runs Inngest has los
 ## Warm snapshot
 
 **Contents:**
-- the nine repos at a recent `main`. `components`, `docs`, `docs-developer`, `skills-internal` and `integration-tests` are only cloned: nothing is installed for them
+- the nine repos at a recent `main`. `components`, `docs`, `docs-developer`, and `skills-internal` are only cloned: nothing is installed for them. `integration-tests` gets its gems, on its own Ruby
 - gems, including the private ones
 - `node_modules` for `app` and `portal`
 - all three databases (`bunny_development`, `bunny_events`, `bunny_queue`), migrated and seeded with the CORS whitelist applied
-- Playwright Chromium, with the Bunny cert trusted
+- Playwright Chromium (pinned), with the Bunny cert trusted, a matching chromedriver, the Playwright MCP server, Xvfb and ffmpeg
 
 **Rebuild policy:**
 - **Must rebuild:** `.ruby-version`, the Node version, a private gem version or the Postgres major version changes. Catch-up checks all but Postgres against the run's branch, and fails the run on a mismatch.

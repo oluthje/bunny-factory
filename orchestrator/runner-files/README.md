@@ -31,7 +31,7 @@ Permissions stay on the command line (`--dangerously-skip-permissions` in `src/f
 |---|---|---|
 | `factory-rules` | The rules every run follows: headless decisions, time budget, fixed point, gaps | all |
 | `factory-stack` | Reference for the Bunny stack in the runner: repos, services, specs, login, runner gaps | `implement`, `review`, `explore`, `resolve`, `fix-ci`, `qa` |
-| `factory-capture` | How to take screenshots and videos with the Playwright browser, and check them | `implement`, `qa` |
+| `factory-capture` | How to take screenshots and videos (Playwright browser or screen recording, with its scripts), and check them | `implement`, `qa` |
 | `factory-evidence` | Before-and-after screenshots or videos for a visual change, taken as `factory-capture` says | `implement` |
 | `implement`, `tdd`, `codebase-design` | Matt Pocock's skills, copied from `~/development/.claude/skills` on 2026-11-18 | `implement`; `codebase-design` also `deepen-scan`, `deepen-refute` |
 | `code-review` | Matt Pocock's, same copy | `implement`, `review` |

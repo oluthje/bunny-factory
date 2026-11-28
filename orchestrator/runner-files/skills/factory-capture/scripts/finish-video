@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Turns a recording into its evidence file, then checks it: any recording (the Playwright browser's
+# .webm, a screen recording's .mp4) becomes an H.264 .mp4 under the name you give, and a contact
+# sheet of it is made to look at.
+#
+#   finish-video <recording> <evidence-dir>/<name>.mp4
+#
+# Prints the video, its length and size, and the sheet's path. Removes the recording once converted.
+set -euo pipefail
+src=${1:?usage: finish-video <recording> <name>.mp4}; dest=${2:?usage: finish-video <recording> <name>.mp4}
+[[ $dest == *.mp4 ]] || { echo "finish-video: the evidence file must be .mp4" >&2; exit 1; }
+[[ -s $src ]] || { echo "finish-video: $src is missing or empty" >&2; exit 1; }
+mkdir -p "$(dirname "$dest")"
+if [[ $src == *.mp4 && $(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$src") == h264 ]]; then
+  [[ $(realpath "$src") == $(realpath -m "$dest") ]] || mv "$src" "$dest"
+else
+  ffmpeg -y -loglevel error -i "$src" -an -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p \
+    -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -movflags +faststart "$dest"
+  rm -f "$src"
+fi
+len=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$dest")
+printf '%s  %.1fs  %s\n' "$dest" "$len" "$(du -h "$dest" | cut -f1)"
+"$(dirname "$0")/contact-sheet" "$dest"

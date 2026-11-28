@@ -16,7 +16,7 @@ A change that is invisible in the UI (an API-only change, a refactor) needs none
 
 Capture each screen or flow from step 1 as `factory-capture` says.
 
-Use the same viewport, user and data you will use for the _after_, so the pair differs only by the change. Save each file in the evidence directory under a name that pairs it with its _after_: `before-<slug>.png` / `after-<slug>.png`, or `before-<slug>.webm` / `after-<slug>.webm`.
+Use the same viewport, user and data you will use for the _after_, so the pair differs only by the change. Save each file in the evidence directory under a name that pairs it with its _after_: `before-<slug>.png` / `after-<slug>.png`, or `before-<slug>.mp4` / `after-<slug>.mp4`.
 
 When a _before_ cannot exist (a brand-new page or flow), skip it.
 
@@ -38,7 +38,7 @@ Pair each _before_ with its _after_, side by side in a table, referencing files,
 | Before | After |
 | --- | --- |
 | ![Before: invoices list](evidence/before-invoices-list.png) | ![After: invoices list with refund date](evidence/after-invoices-list.png) |
-| ![Before: double-click Create](evidence/before-double-create.webm) | ![After: double-click Create](evidence/after-double-create.webm) |
+| ![Before: double-click Create](evidence/before-double-create.mp4) | ![After: double-click Create](evidence/after-double-create.mp4) |
 ```
 
 Under the table, add one line per pair saying what to look for and what it shows, such as "2 `productCreate` requests before, 1 after". That line is the one place each result is stated. Add a test run below it only when the test checks something no pair shows, and then say only what the pairs don't. Add a line for anything you could not capture and why, here under the table rather than in Gaps: a _before_ that can't exist, a route that returns 502, a PDF, a third-party API the runner cannot reach.

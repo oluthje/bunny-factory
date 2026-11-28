@@ -12,6 +12,11 @@
 #   bunny-stack run <svc> <cmd...> run a command in a service's directory and environment,
 #                                  e.g. bunny-stack run api bin/rails c
 #   bunny-stack smoke              check the stack end to end through caddy
+#   bunny-stack display            start the virtual display (Xvfb :99, 1920x1080) if it isn't up;
+#                                  prints its DISPLAY
+#   bunny-stack cucumber [args...] run integration-tests' Cucumber against this stack, in Chrome on
+#                                  the virtual display (HEADLESS=true for headless), e.g.
+#                                  bunny-stack cucumber features/quotes.feature:42
 #
 # Services: api (Rails on :3000), jobs (Solid Queue), app (Vite on :3002), portal (Vite on :3006).
 # Browse at https://bunny.bunny.internal/app and https://bunny.bunny.internal/portal.
@@ -341,6 +346,40 @@ cmd_smoke() {
   return $fail
 }
 
+# The virtual X display that non-headless browsers draw on and screen recording grabs.
+DISPLAY_NUM=99
+# Xvfb's lock file holds its pid; a socket and lock left by a sandbox that stopped are stale.
+display_up() { local pid; pid=$(tr -d ' ' 2>/dev/null </tmp/.X$DISPLAY_NUM-lock) && [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; }
+cmd_display() {
+  if ! display_up; then
+    rm -f "/tmp/.X$DISPLAY_NUM-lock" "/tmp/.X11-unix/X$DISPLAY_NUM"
+    setsid Xvfb ":$DISPLAY_NUM" -screen 0 1920x1080x24 -nolisten tcp >"$STATE/logs/xvfb.log" 2>&1 </dev/null &
+    for _ in $(seq 1 50); do display_up && [[ -S /tmp/.X11-unix/X$DISPLAY_NUM ]] && break; sleep 0.1; done
+    display_up || die "Xvfb didn't start: $(tail -n 5 "$STATE/logs/xvfb.log")"
+  fi
+  echo ":$DISPLAY_NUM"
+}
+
+# integration-tests on its own Ruby (/opt/ruby-it), pointed at this stack's testdata company.
+# A browser a timed-out scenario left behind would hang the next run, so stray webdriver Chromes
+# go first ([x] patterns, so pkill doesn't match this shell's own command line).
+cmd_cucumber() {
+  local dir=$BUNNY_ROOT/integration-tests want have
+  [[ -d $dir ]] || die "$dir is missing: run bunny-stack setup"
+  want=$(tr -d '[:space:]' <"$dir/.ruby-version"); have=$(/opt/ruby-it/bin/ruby -e 'print RUBY_VERSION')
+  [[ $want == "$have" ]] || die "integration-tests wants Ruby $want, the snapshot has $have; rebuild it (runner/build-snapshot.sh)"
+  pkill -f '[c]hromedriver' 2>/dev/null || true
+  pkill -f '[-]-test-type=webdriver' 2>/dev/null || true
+  cd "$dir"
+  DISPLAY=$(cmd_display) || exit 1
+  export PATH="/opt/ruby-it/bin:$PATH" DISPLAY
+  export BROWSER=chrome HEADLESS="${HEADLESS:-false}" CHROME_BIN=/usr/local/bin/chromium CHROMEDRIVER=/usr/local/bin/chromedriver \
+    HOST=bunny.internal SUBDOMAIN=testdata MAILBOX_URL=http://127.0.0.1:8025 IGNORE_SSL=true CUCUMBER_PUBLISH_QUIET=true
+  SAML_CERTIFICATE=$(</etc/bunny-stack/saml/idp.crt) SAML_PRIVATE_KEY=$(</etc/bunny-stack/saml/idp.key)
+  export SAML_CERTIFICATE SAML_PRIVATE_KEY
+  exec bundle exec cucumber --no-color -r features -r "$STACK_DIR/cucumber.rb" "$@"
+}
+
 main() {
   local cmd=${1:-help}; shift || true
   case $cmd in
@@ -372,6 +411,8 @@ main() {
       cd "$(svc_dir "$svc")"; svc_env "$svc"; exec "$@"
       ;;
     smoke) cmd_smoke ;;
+    display) cmd_display ;;
+    cucumber) cmd_cucumber "$@" ;;
     help|-h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
     *) die "unknown command: $cmd (try bunny-stack help)" ;;
   esac

@@ -5,7 +5,8 @@ and verify end-to-end changes inside one small sandbox.
 
 The team's standard stack (hop + docker compose) is untouched. This repo clones `api`,
 `app`, `portal` and `kong` and runs them as they are. It also clones `components`, `docs`,
-`docs-developer`, `skills-internal` and `integration-tests`, but installs and runs nothing for them. Nothing in those repos is edited apart
+`docs-developer`, `skills-internal` and `integration-tests`, and runs nothing for them;
+`integration-tests` gets its gems, for `bunny-stack cucumber`. Nothing in those repos is edited apart
 from the gitignored `.env` files and build output.
 
 ## What runs where
@@ -30,6 +31,8 @@ bunny-stack restart app
 bunny-stack run api bin/rails c
 bunny-stack run api env RAILS_ENV=test bin/rails db:prepare   # once, before running specs
 bunny-stack smoke              # end-to-end check through caddy
+bunny-stack display            # the virtual display (Xvfb :99) headed browsers and screen recording use
+bunny-stack cucumber features/quotes.feature:42   # integration-tests against this stack
 bunny-stack down
 ```
 
@@ -44,7 +47,10 @@ These files copy settings from the team's setup. When those change, update them:
 - `stack/api.env` copies the `environment:` block of the api service in hop's compose template.
 - `stack/Caddyfile` copies `kong/kong.yml`.
 - `svc_cmd` in `stack/bunny-stack` copies the `npm start` scripts and the compose commands.
-- `Dockerfile` copies the Ruby version from `api/.ruby-version`.
+- `Dockerfile` copies the Ruby version from `api/.ruby-version`, and `IT_RUBY_VERSION` from
+  `integration-tests/.ruby-version` (the warm build fails when they differ).
+- `Dockerfile` pins Playwright, and with it the Chromium build: chromedriver is fetched to match it.
+  Bumping `PLAYWRIGHT_VERSION` moves the browser for every run, so try a run before rolling out.
 - `Dockerfile` copies the PrinceXML major version and font packages from `api/Dockerfile`.
 
 ## Differences from the standard stack
@@ -53,7 +59,8 @@ These files copy settings from the team's setup. When those change, update them:
 - Puma runs one process. To change that, set `WEB_CONCURRENCY=2` in `~/bunny/stack.env`.
 - kong's `/login`, `/widget`, `/bi` (metabase) and `/packs`/`/assets` (admin) routes return 502.
   Those services aren't in the stack. Login itself works: it lives in app at `/app/login`.
-- The integration-tests runner isn't wired up.
+- integration-tests scenarios that need Stripe keys fail: the runner has none. SAML scenarios use a
+  throwaway identity provider key pair made at build time.
 
 ## Building
 

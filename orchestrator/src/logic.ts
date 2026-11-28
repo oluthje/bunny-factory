@@ -202,7 +202,7 @@ export function linkEvidence(body: string, urls: Record<string, string>): string
   return body.replace(EVIDENCE_IMAGE, (_, alt: string, file: string) => {
     const url = urls[file];
     if (!url) return `${alt} _(not captured)_`;
-    const icon = /\.(gif|webm|mp4|mov)$/i.test(file) ? "▶" : "🖼";
+    const icon = /\.(webm|mp4|mov)$/i.test(file) ? "▶" : "🖼";
     return `[${icon} ${alt}](${url})`;
   });
 }
