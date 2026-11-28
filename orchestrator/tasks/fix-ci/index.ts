@@ -95,6 +95,8 @@ async function prepare({ step, runId, ticket, branch, base, heads, openPrs, time
   return {
     vars: promptVars(red, round.round, FIX_ROUNDS),
     outputs: { fix: FIX },
+    inputs: {},
+    followUp: null,
     pass: null,
 
     conclude: async ({ files, timedOut, pushed, commits }: Outcome) => {

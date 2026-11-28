@@ -11,6 +11,20 @@ export function branchOf(description: string): string | null {
   return BRANCH_LINE.exec(description)?.[1] ?? null;
 }
 
+/** The numbered flows under a description's `**Flows**` heading, as written; none when it has no such list. */
+export function flowsOf(description: string): string[] {
+  const at = description.search(/^\*\*Flows\*\*\s*$/m);
+  if (at === -1) return [];
+  const out: string[] = [];
+  for (const line of description.slice(at).split("\n").slice(1)) {
+    const m = /^\s*\d+\.\s+(.+)$/.exec(line);
+    if (m) out.push(m[1]!.trim());
+    else if (out.length && !line.trim()) break;
+    else if (line.trim()) break;
+  }
+  return out;
+}
+
 /** The `**Interface:** UI | API | UI and API` line. */
 const INTERFACE_LINE = /^\s*\*\*Interface:\*\*\s*(UI and API|UI|API)\s*$/m;
 

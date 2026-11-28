@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
+import type { RatedTicket } from "../../src/linear.ts";
 import { linearComment } from "../../src/logic.ts";
-import { DEFECT_TAG, RECHECK_TAG } from "../qa/defects.ts";
-import { defect, threaded } from "../qa/fixtures.ts";
-import { COVERAGE_TAG, renderCoverage, renderDefect } from "../qa/report.ts";
-import { result, flow } from "../qa/fixtures.ts";
-import { countOnce, type Counted, perScope, fingerprintOf, knownCounted, lastRunCoverage, postedDefects, renderVerdict, verdictOf } from "./verdict.ts";
+import { flow, result, threaded } from "../qa/fixtures.ts";
+import { COVERAGE_TAG, type Coverage, renderCoverage } from "../qa/report.ts";
+import { type Counted, countDefects, defectTickets, fingerprintOf, lastRunCoverage, missingTargets, renderVerdict, type ScopeState, verdictOf } from "./verdict.ts";
 
-const counted = (over: Partial<Counted> = {}): Counted => ({ ref: "REC-201 #1", url: "u1", title: "T", severity: "Medium", scope: "REC-201", duplicateOf: null, ...over });
-const posted = (n: number, severity: "Blocker" | "High" | "Medium" | "Low" = "High") => threaded(linearComment(renderDefect(n, defect({ severity }), {}), "run-1", DEFECT_TAG));
-const reply = (to: { id: string }, body: string, isMe = true) => threaded(body, { parentId: to.id, isMe });
+const counted = (over: Partial<Counted> = {}): Counted => ({ identifier: "REC-9001", url: "u1", title: "T", severity: "Medium", scopes: ["REC-201"], ...over });
+const rated = (identifier: string, over: Partial<RatedTicket> = {}): RatedTicket => ({ identifier, title: `Title of ${identifier}`, url: `u/${identifier}`, priority: 3, state: "open", duplicateOf: null, ...over });
+const coverage = (defects: Coverage["defects"]): Coverage => ({ branch: "production", flows: 3, passed: 1, blocked: 0, notReached: 0, defects, blockedFlows: [], uiGap: null, commits: "api `abcdef1`" });
+const scope = (identifier: string, defects: string[], known = false): ScopeState => ({
+  identifier,
+  title: `QA: ${identifier}`,
+  url: `u/${identifier}`,
+  finished: true,
+  coverage: coverage(defects.map((d) => ({ identifier: d, url: `u/${d}`, known }))),
+});
 
 describe("the rule", () => {
   it("is no-go on any Blocker, go with caveats on any High, otherwise go", () => {
@@ -19,44 +25,38 @@ describe("the rule", () => {
   });
 });
 
-describe("postedDefects", () => {
-  it("takes Oscar's latest regrade in the thread over the run's severity", () => {
-    const top = posted(4, "Blocker");
-    const comments = [top, reply(top, "Regrade: Medium, only on legacy plans"), reply(top, "Regrade: High because refunds"), reply(top, "Regrade: Low", false)];
-    expect(postedDefects({ identifier: "REC-201" }, "REC-201", comments)).toEqual([expect.objectContaining({ ref: "REC-201 #4", severity: "High" })]);
-  });
-
-  it("reads Oscar's duplicate mark, and drops a defect a later run found gone", () => {
-    const a = posted(1);
-    const b = posted(2);
-    const comments = [a, b, reply(a, "Duplicate of REC-202 #3"), reply(b, linearComment("No longer reproduces on `main`: fixed.", "run-2", RECHECK_TAG))];
-    expect(postedDefects({ identifier: "REC-201" }, "REC-201", comments)).toEqual([expect.objectContaining({ ref: "REC-201 #1", duplicateOf: "REC-202 #3" })]);
-  });
-});
-
-describe("countOnce", () => {
-  it("counts a duplicate pair once, at the graver severity", () => {
-    const once = countOnce([counted({ ref: "REC-202 #3", severity: "Medium", scope: "REC-202" }), counted({ ref: "REC-201 #1", severity: "High", duplicateOf: "REC-202 #3" })]);
-    expect(once).toEqual([expect.objectContaining({ ref: "REC-202 #3", severity: "High" })]);
-  });
-
-  it("counts the same known defect hit by two QA scopes once", () => {
-    expect(countOnce([counted({ ref: "REC-77", severity: "Low" }), counted({ ref: "REC-77", severity: "Blocker", scope: "REC-202" })])).toEqual([
-      expect.objectContaining({ ref: "REC-77", severity: "Blocker" }),
+describe("countDefects", () => {
+  it("counts each ticket at its priority now: Oscar regrades by changing it", () => {
+    expect(countDefects([scope("REC-201", ["REC-9001", "REC-9002"])], [rated("REC-9001", { priority: 1 }), rated("REC-9002", { priority: 4 })])).toEqual([
+      counted({ identifier: "REC-9001", url: "u/REC-9001", title: "Title of REC-9001", severity: "Blocker" }),
+      counted({ identifier: "REC-9002", url: "u/REC-9002", title: "Title of REC-9002", severity: "Low" }),
     ]);
   });
 
-  it("survives a duplicate loop", () => {
-    expect(countOnce([counted({ ref: "A #1", duplicateOf: "B #1" }), counted({ ref: "B #1", duplicateOf: "A #1" })])).toHaveLength(1);
+  it("counts a ticket two QA scopes hit once, naming both", () => {
+    expect(countDefects([scope("REC-201", ["REC-77"], true), scope("REC-202", ["REC-77"], true)], [rated("REC-77")])).toEqual([
+      expect.objectContaining({ identifier: "REC-77", scopes: ["REC-201", "REC-202"] }),
+    ]);
   });
-});
 
-describe("knownCounted", () => {
-  it("takes Oscar's regrade from the known defect's own thread", () => {
-    const top = posted(4, "Blocker");
-    const k = { ref: "REC-150 #4", url: top.url, severity: "Blocker" as const };
-    expect(knownCounted(k, "REC-201", { identifier: "REC-150", comments: [top, reply(top, "Regrade: Low")] }).severity).toBe("Low");
-    expect(knownCounted({ ...k, ref: "REC-77" }, "REC-201", null).severity).toBe("Blocker");
+  it("counts a duplicate with what it duplicates, once, at the graver severity: the coupon bug filed twice", () => {
+    const tickets = [rated("REC-8981", { priority: 1, state: "cancelled", duplicateOf: "REC-8176" }), rated("REC-8969", { priority: 2, duplicateOf: "REC-8176" }), rated("REC-8176", { priority: 3 })];
+    expect(countDefects([scope("REC-201", ["REC-8981"]), scope("REC-202", ["REC-8969"])], tickets)).toEqual([
+      expect.objectContaining({ identifier: "REC-8176", severity: "Blocker", scopes: ["REC-201", "REC-202"] }),
+    ]);
+  });
+
+  it("doesn't count a Canceled ticket that duplicates nothing, nor one Linear doesn't know", () => {
+    expect(countDefects([scope("REC-201", ["REC-9001", "REC-404"])], [rated("REC-9001", { state: "cancelled" })])).toEqual([]);
+  });
+
+  it("survives a duplicate loop", () => {
+    expect(countDefects([scope("REC-201", ["REC-1", "REC-2"])], [rated("REC-1", { duplicateOf: "REC-2" }), rated("REC-2", { duplicateOf: "REC-1" })])).toHaveLength(1);
+  });
+
+  it("asks Linear for every ticket once, then for what they duplicate", () => {
+    expect(defectTickets([scope("REC-201", ["REC-1", "REC-2"]), scope("REC-202", ["REC-2"])])).toEqual(["REC-1", "REC-2"]);
+    expect(missingTargets([rated("REC-1", { duplicateOf: "REC-9" }), rated("REC-2", { duplicateOf: "REC-1" })])).toEqual(["REC-9"]);
   });
 });
 
@@ -79,8 +79,6 @@ describe("renderVerdict", () => {
 
   it("counts a QA scope's coverage only while its last run's report is that coverage", () => {
     const failed = threaded(linearComment("The run failed: catch-up timed out.", "run-2"));
-    const defectOfRun2 = threaded(linearComment(renderDefect(3, defect(), {}), "run-2", DEFECT_TAG));
-    expect(lastRunCoverage([coverageComment(), defectOfRun2])).not.toBeNull();
     expect(lastRunCoverage([coverageComment(), failed])).toBeNull();
     expect(lastRunCoverage([coverageComment(), threaded("Oscar: looks fine")])).not.toBeNull();
   });
@@ -90,40 +88,33 @@ describe("renderVerdict", () => {
     expect(lastRunCoverage([threaded("Oscar's note")])).toBeNull();
   });
 
-  it("posts the verdict, a row per QA scope, the graves, the commits, and what needs a human", () => {
-    const coverage = lastRunCoverage([coverageComment()]);
+  it("posts the verdict, a row per QA scope, the Blockers and Highs with their titles, the commits, and what needs a human", () => {
+    const c = lastRunCoverage([coverageComment()]);
     const text = renderVerdict({
-      scopes: [{ identifier: "REC-201", title: "QA: Billing", url: "https://linear/REC-201", finished: true, coverage }],
-      defects: [counted({ severity: "High", title: "Refunding twice creates two credit notes" }), counted({ ref: "REC-201 #2", severity: "Low" })],
+      scopes: [{ identifier: "REC-201", title: "QA: Billing", url: "https://linear/REC-201", finished: true, coverage: c }],
+      defects: [counted({ severity: "High", title: "Refunding twice creates two credit notes" }), counted({ identifier: "REC-9002", severity: "Low" })],
       needsHuman: ["Invoice emails: third-party APIs unreachable"],
     });
-    expect(text).toMatch(/^\*\*QA verdict: go with caveats\*\* · `release\/2026-11-25`\n\n0 Blocker, 1 High, 0 Medium, 1 Low: each defect once, after Oscar's regrades\./);
+    expect(text).toMatch(/^\*\*QA verdict: go with caveats\*\* · `release\/2026-11-25`\n\n0 Blocker, 1 High, 0 Medium, 1 Low: each defect ticket once, at its priority now\./);
     expect(text).toContain("| [REC-201](https://linear/REC-201) QA: Billing | 1/2 | 0 | 1 | 0 | 1 | 1 | 0 |");
-    expect(text).toContain("**Blockers and Highs**\n\n- **High** [REC-201 #1](u1) Refunding twice creates two credit notes");
+    expect(text).toContain("**Blockers and Highs**\n\n- **High** [REC-9001](u1) Refunding twice creates two credit notes");
     expect(text).toContain("**Commits tested:** api `abcdef1`");
     expect(text).toContain("**Needs a human**\n\n- Invoice emails: third-party APIs unreachable\n- Pay via gateway (REC-201): blocked, third-party APIs unreachable");
   });
 
   it("puts a QA scope whose UI flows went unwalked under what needs a human", () => {
-    const coverage = lastRunCoverage([coverageComment({ flows: [flow({ result: "not-reached", evidence: [] }), flow({ name: "Quote API", interface: "API" })] })]);
-    expect(coverage?.uiGap).toBe("its one UI flow wasn't walked.");
-    const text = renderVerdict({ scopes: [{ identifier: "REC-201", title: "QA: Billing", url: "https://linear/REC-201", finished: true, coverage }], defects: [], needsHuman: [] });
+    const c = lastRunCoverage([coverageComment({ flows: [flow({ result: "not-reached", evidence: [] }), flow({ name: "Quote API", interface: "API" })] })]);
+    expect(c?.uiGap).toBe("its one UI flow wasn't walked.");
+    const text = renderVerdict({ scopes: [{ identifier: "REC-201", title: "QA: Billing", url: "https://linear/REC-201", finished: true, coverage: c }], defects: [], needsHuman: [] });
     expect(text).toContain("**Needs a human**\n\n- REC-201: UI not covered, its one UI flow wasn't walked.");
   });
 
   it("ends with a fingerprint that changes only when the verdict does", () => {
-    const coverage = lastRunCoverage([coverageComment()]);
-    const args = { scopes: [{ identifier: "REC-201", title: "QA: Billing", url: "u", finished: true, coverage }], defects: [counted()], needsHuman: [] };
+    const c = lastRunCoverage([coverageComment()]);
+    const args = { scopes: [{ identifier: "REC-201", title: "QA: Billing", url: "u", finished: true, coverage: c }], defects: [counted()], needsHuman: [] };
     const a = fingerprintOf(renderVerdict(args));
     expect(a).toMatch(/^[0-9a-f]{12}$/);
     expect(fingerprintOf(renderVerdict(args))).toBe(a);
     expect(fingerprintOf(renderVerdict({ ...args, defects: [counted({ severity: "Blocker" })] }))).not.toBe(a);
-  });
-});
-
-describe("perScope", () => {
-  it("counts a defect its scope's later run met again once, at that run's severity", () => {
-    const once = perScope([counted({ ref: "REC-201 #1", severity: "Blocker", title: "Two credit notes" })], [counted({ ref: "REC-201 #1", severity: "Low", title: "" })]);
-    expect(once).toEqual([expect.objectContaining({ ref: "REC-201 #1", severity: "Low", title: "Two credit notes" })]);
   });
 });

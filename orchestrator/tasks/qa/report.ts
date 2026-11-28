@@ -1,8 +1,9 @@
-// What a qa run posts, rendered from its structured result (result.ts): one comment per new defect,
-// a recheck reply on each known defect it walked, and the coverage summary, a row per flow with
-// every result linked to its evidence. Pure: no I/O, so it is unit-tested in report.test.ts.
+// What a qa run files and posts, rendered from its structured result (result.ts): a Bug ticket's
+// description for each new defect, a comment on each known defect it walked, and the coverage
+// summary, a row per flow with every result linked to its evidence or its ticket. The QA verdict
+// reads the coverage back (`parseCoverage`). Pure: no I/O, so it is unit-tested in report.test.ts.
 import { isImage, isVideo, type Uploaded } from "../../src/evidence.ts";
-import { NO_LONGER_REPRODUCES, type Severity } from "./defects.ts";
+import type { KnownDefect } from "./defects.ts";
 import type { Defect, Flow, QaResult } from "./result.ts";
 import type { ScopeInterface } from "./scope.ts";
 
@@ -42,13 +43,30 @@ function images(evidence: Evidence, uploads: Uploads): string[] {
   });
 }
 
-/** A new defect's comment, without the factory's marker line. */
-export function renderDefect(number: number, d: Defect, uploads: Uploads): string {
+/** The QA scope a run tested: its ticket. */
+export type ScopeRef = { identifier: string; url: string };
+
+/** A new defect's ticket title: a regression says so first. */
+export const bugTitle = (d: Defect, regressionOf: KnownDefect | null): string => (regressionOf ? `Regression: ${d.title}` : d.title);
+
+/** The opening of a comment on a known defect that reproduced again. */
+export const REPRODUCED = "Reproduced on";
+/** The opening of a comment on a known defect whose steps passed. */
+export const NO_LONGER_REPRODUCES = "No longer reproduces on";
+
+/**
+ * A new defect's ticket description: where it was found, its severity and area, then Steps,
+ * Expected, Actual, Evidence, Where and Reproduced, its pictures, and its agent notes folded. A
+ * regression names the done ticket it brings back.
+ */
+export function renderBugTicket(args: { defect: Defect; branch: string; scope: ScopeRef; uploads: Uploads; regressionOf: KnownDefect | null }): string {
+  const { defect: d, branch, scope, uploads, regressionOf } = args;
+  const found = [`Found by QA of \`${branch}\` in [${scope.identifier}](${scope.url})`, d.severity, d.area, ...(regressionOf ? [`Regression of [${regressionOf.ref}](${regressionOf.url})`] : [])];
   const lines = [
-    `**QA-${number} · ${d.severity} · ${d.area}**`,
-    d.title,
+    found.join(" · "),
     "",
     "**Steps**",
+    "",
     ...d.steps.map((s, i) => `${i + 1}. ${s}`),
     "",
     `**Expected:** ${d.expected}`,
@@ -60,27 +78,45 @@ export function renderDefect(number: number, d: Defect, uploads: Uploads): strin
   ];
   const shown = images(d.evidence, uploads);
   if (shown.length) lines.push("", ...shown);
-  if (d.agentNotes.trim()) lines.push("", "+++ Agent notes", d.agentNotes.trim(), "+++");
+  if (d.agentNotes.trim()) lines.push("", "+++ Agent notes", "", d.agentNotes.trim(), "", "+++");
   return lines.join("\n");
 }
 
-/** The reply on a known defect that reproduced again. */
-export function stillReproduces(d: Defect, tested: string, uploads: Uploads): string {
-  return [`Still reproduces on ${tested}.`, "", `**Severity:** ${d.severity}`, `**Actual:** ${d.actual}`, `**Evidence:** ${links(d.evidence, uploads) || "None"}`, ...images(d.evidence, uploads)].join("\n");
+/** The item of a known ticket a result is about, when the ticket lists several. */
+const itemLine = (item: string) => (item.trim() ? [`**Item:** ${item.trim()}`] : []);
+
+/** The comment on a known defect that reproduced again: where, which item, and the fresh evidence. */
+export function reproducedComment(d: Defect, tested: string, scope: ScopeRef, uploads: Uploads): string {
+  return [
+    `${REPRODUCED} ${tested}, by QA in [${scope.identifier}](${scope.url}).`,
+    "",
+    ...itemLine(d.knownItem),
+    `**Severity in this run:** ${d.severity}`,
+    `**Actual:** ${d.actual}`,
+    `**Evidence:** ${links(d.evidence, uploads) || "None"}`,
+    ...images(d.evidence, uploads),
+  ].join("\n");
 }
 
 /** Why a known defect no longer reproduces, in words. */
 const knownOutcomeWords = (f: Flow) => (f.knownOutcome === "fixed" ? "fixed" : "couldn't reproduce");
 
-/** The reply on a known defect whose steps the run walked and that didn't reproduce. */
-export function noLongerReproduces(f: Flow, tested: string, uploads: Uploads): string {
-  return [`${NO_LONGER_REPRODUCES} on ${tested}: ${knownOutcomeWords(f)}. ${f.knownNote}`.trim(), "", `**Evidence:** ${links(f.evidence, uploads) || "None"}`, ...images(f.evidence, uploads)].join(
-    "\n",
-  );
+/** The comment on a known defect whose steps the run walked and that didn't reproduce. Nothing is closed. */
+export function noLongerReproduces(f: Flow, tested: string, scope: ScopeRef, uploads: Uploads): string {
+  return [
+    `${NO_LONGER_REPRODUCES} ${tested}, by QA in [${scope.identifier}](${scope.url}): ${knownOutcomeWords(f)}. ${f.knownNote}`.trim(),
+    "",
+    ...itemLine(f.knownItem),
+    `**Evidence:** ${links(f.evidence, uploads) || "None"}`,
+    ...images(f.evidence, uploads),
+  ].join("\n");
 }
 
-/** Where each defect the run hit is on Linear: a new one's comment, or the known defect it matched. */
-export type DefectLinks = { label: string; url: string }[];
+/**
+ * Where each defect the run hit is on Linear, by its position in `defects`: the ticket filed for it
+ * (`known: false`, a regression too), or the known ticket it matched.
+ */
+export type DefectLinks = { identifier: string; url: string; known: boolean }[];
 
 function resultCell(f: Flow, defects: readonly Defect[], defectLinks: DefectLinks, uploads: Uploads): string {
   const ev = links(f.evidence, uploads);
@@ -93,7 +129,7 @@ function resultCell(f: Flow, defects: readonly Defect[], defectLinks: DefectLink
     case "defect": {
       const d = defects[f.defect! - 1]!;
       const to = defectLinks[f.defect! - 1]!;
-      return d.knownAs ? `❌ Known: [${to.label}](${to.url}), still reproduces (${d.severity})` : `❌ [${to.label}](${to.url})`;
+      return to.known ? `❌ Known: [${to.identifier}](${to.url}), still reproduces (${d.severity})` : `❌ New: [${to.identifier}](${to.url}) (${d.severity})`;
     }
     case "blocked":
       return withEvidence(`⛔ Blocked: ${f.blockedBy}`);
@@ -144,7 +180,9 @@ export function renderCoverage(args: {
 }): string {
   const { result, defectLinks, uploads, branch, shas, scope } = args;
   const count = (r: Flow["result"]) => result.flows.filter((f) => f.result === r).length;
-  const head = `**QA coverage** of \`${branch}\`: ${result.flows.length} flows · ${count("passed")} passed · ${count("defect")} hit a defect · ${count("blocked")} blocked · ${count("not-reached")} not reached`;
+  // Each ticket once: two defects can match the same known one.
+  const tickets = (known: boolean) => new Set(defectLinks.filter((l) => l.known === known).map((l) => l.identifier)).size;
+  const head = `**QA coverage** of \`${branch}\`: ${result.flows.length} flows · ${count("passed")} passed · ${tickets(false)} new · ${tickets(true)} known still reproduce · ${count("blocked")} blocked · ${count("not-reached")} not reached`;
   const table = [
     "| Flow | Result |",
     "|---|---|",
@@ -174,11 +212,10 @@ export type Coverage = {
   branch: string;
   flows: number;
   passed: number;
-  defects: number;
   blocked: number;
   notReached: number;
-  /** The known defects that reproduced again, each with the severity it had in this run. */
-  known: { ref: string; url: string; severity: Severity }[];
+  /** The tickets of the defects the run hit, each once: new ones it filed, and known ones that reproduced. */
+  defects: { identifier: string; url: string; known: boolean }[];
   blockedFlows: { flow: string; gap: string }[];
   /** What the run left of the UI unwalked, in words, or null. */
   uiGap: string | null;
@@ -186,24 +223,26 @@ export type Coverage = {
   commits: string;
 };
 
-const HEAD_LINE = /^\*\*QA coverage\*\* of `([^`]+)`: (\d+) flows · (\d+) passed · (\d+) hit a defect · (\d+) blocked · (\d+) not reached$/m;
+const HEAD_LINE = /^\*\*QA coverage\*\* of `([^`]+)`: (\d+) flows · (\d+) passed · \d+ new · \d+ known still reproduce · (\d+) blocked · (\d+) not reached$/m;
+/** The head before defects became tickets: its runs' QA-n comments aren't tickets, so only its known ones count. */
+const OLD_HEAD_LINE = /^\*\*QA coverage\*\* of `([^`]+)`: (\d+) flows · (\d+) passed · \d+ hit a defect · (\d+) blocked · (\d+) not reached$/m;
 const ROW = /^\| ((?:[^|\\]|\\.)*) \| (.*) \|$/gm;
-const KNOWN_CELL = /^❌ Known: \[([^\]]+)\]\(([^)]+)\), still reproduces \((Blocker|High|Medium|Low)\)/;
+const DEFECT_CELL = /^❌ (New|Known): \[([A-Z][A-Z0-9]*-\d+)\]\(([^)]+)\)/;
 
 /** The coverage summary in a comment's text, as `renderCoverage` wrote it, or null. */
 export function parseCoverage(text: string): Coverage | null {
-  const head = HEAD_LINE.exec(text);
+  const head = HEAD_LINE.exec(text) ?? OLD_HEAD_LINE.exec(text);
   if (!head) return null;
-  const [, branch, flows, passed, defects, blocked, notReached] = head;
-  const known: Coverage["known"] = [];
+  const [, branch, flows, passed, blocked, notReached] = head;
+  const defects: Coverage["defects"] = [];
   const blockedFlows: Coverage["blockedFlows"] = [];
   for (const [, name, result] of text.matchAll(ROW)) {
     const flow = name!.replaceAll("\\|", "|");
-    const k = KNOWN_CELL.exec(result!);
-    if (k) known.push({ ref: k[1]!, url: k[2]!, severity: k[3] as Severity });
+    const d = DEFECT_CELL.exec(result!);
+    if (d && !defects.some((x) => x.identifier === d[2])) defects.push({ identifier: d[2]!, url: d[3]!, known: d[1] === "Known" });
     if (result!.startsWith("⛔ Blocked: ")) blockedFlows.push({ flow, gap: result!.slice("⛔ Blocked: ".length).split(" · ")[0]! });
   }
   const commits = /^\*\*Commits tested:\*\* (.*)$/m.exec(text)?.[1] ?? "unknown";
   const gap = text.split("\n").find((l) => l.startsWith(UI_GAP))?.slice(UI_GAP.length) ?? null;
-  return { branch: branch!, flows: +flows!, passed: +passed!, defects: +defects!, blocked: +blocked!, notReached: +notReached!, known, blockedFlows, uiGap: gap, commits };
+  return { branch: branch!, flows: +flows!, passed: +passed!, blocked: +blocked!, notReached: +notReached!, defects, blockedFlows, uiGap: gap, commits };
 }

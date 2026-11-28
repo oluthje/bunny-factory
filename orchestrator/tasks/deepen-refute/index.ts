@@ -30,6 +30,8 @@ async function prepare({ step, runId, ticket, timeLimitMinutes }: RunContext): P
   return {
     vars: promptVars(thread),
     outputs: { conclusion: CONCLUSION, report: REPORT },
+    inputs: {},
+    followUp: null,
     pass: {
       schema: refuteResultJsonSchema(),
       parse: (text, stderr) => parseRefuteResult(text, stderr),

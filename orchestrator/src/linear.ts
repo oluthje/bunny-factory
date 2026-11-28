@@ -43,14 +43,17 @@ export async function comment(ticketId: string, body: string): Promise<void> {
 
 const labelIds = new Map<string, string>();
 
-/** A team label's id by name, cached. Fails if the label doesn't exist in the team. */
+/**
+ * A label's id by name, cached: the team's own, else a workspace label of that name. Fails if
+ * neither exists.
+ */
 async function labelId(name: string): Promise<string> {
   const cached = labelIds.get(name);
   if (cached) return cached;
   const page = await linear().issueLabels({
-    filter: { name: { eq: name }, team: { key: { eq: config.linearTeam } } },
+    filter: { name: { eq: name }, or: [{ team: { key: { eq: config.linearTeam } } }, { team: { null: true } }] },
   });
-  const id = page.nodes[0]?.id;
+  const id = (page.nodes.find((l) => l.teamId) ?? page.nodes[0])?.id;
   if (!id) throw new Error(`Linear label ${name} not found in team ${config.linearTeam}`);
   labelIds.set(name, id);
   return id;
@@ -93,23 +96,30 @@ function teamId(): Promise<string> {
   })());
 }
 
-/** `parentId` files it as a sub-ticket of that ticket. */
-export type NewTicket = { title: string; description: string; labels: string[]; parentId?: string };
+/**
+ * `parentId` files it as a sub-ticket of that ticket. `unassigned` leaves it with no assignee, for a
+ * ticket no run picks up. `priority` is Linear's: 1 Urgent, 2 High, 3 Medium, 4 Low.
+ */
+export type NewTicket = { title: string; description: string; labels: string[]; parentId?: string; unassigned?: boolean; priority?: Priority };
 export type FiledTicket = { id: string; identifier: string; url: string };
+/** Linear's priority: 0 none, 1 Urgent, 2 High, 3 Medium, 4 Low. */
+export type Priority = 0 | 1 | 2 | 3 | 4;
 
 /**
- * Files a ticket in the factory's team, assigned to the owner of LINEAR_API_KEY (Oscar), so the
- * pick-up-tickets picks it up when a label asks for a task. Not idempotent: call it in a step of its own.
+ * Files a ticket in the factory's team, assigned to the owner of LINEAR_API_KEY (Oscar) unless
+ * `unassigned`, so the pick-up-tickets picks it up when a label asks for a task. Not idempotent:
+ * call it in a step of its own.
  */
 export async function createTicket(ticket: NewTicket): Promise<FiledTicket> {
   const [team, me, labelIds] = await Promise.all([teamId(), linear().viewer, Promise.all(ticket.labels.map(labelId))]);
   const payload = await linear().createIssue({
     teamId: team,
-    assigneeId: me.id,
+    ...(ticket.unassigned ? {} : { assigneeId: me.id }),
     title: ticket.title,
     description: ticket.description,
     labelIds,
     ...(ticket.parentId ? { parentId: ticket.parentId } : {}),
+    ...(ticket.priority !== undefined ? { priority: ticket.priority } : {}),
   });
   const issue = await payload.issue;
   if (!payload.success || !issue) throw new Error(`Linear refused the ticket "${ticket.title}"`);
@@ -208,18 +218,69 @@ export async function ticketParent(ticketId: string): Promise<{ id: string; iden
   return p ? { id: p.id, identifier: p.identifier, labels: p.labels.nodes.map((l) => l.name) } : null;
 }
 
-/** The ticket's sub-tickets, whatever their state, oldest first. Up to 250. */
-export async function subTickets(ticketId: string): Promise<LabelledTicket[]> {
+type FamilyParent = { id: string; identifier: string; labels: { nodes: { name: string }[] } } | null;
+
+/**
+ * The parents of the families a ticket belongs to: its own parent, and the parent of each ticket
+ * it's related to (either way round), each with its labels by name. Up to 50 relations each way.
+ */
+export async function familyParents(ticketId: string): Promise<{ id: string; identifier: string; labels: string[] }[]> {
   const data = await linear().client.request<
-    { issue: { children: { nodes: { id: string; identifier: string; title: string; url: string; createdAt: string; state: { type: string }; labels: { nodes: { name: string }[] } }[] } } },
+    {
+      issue: {
+        parent: FamilyParent;
+        relations: { nodes: { type: string; relatedIssue: { parent: FamilyParent } }[] };
+        inverseRelations: { nodes: { type: string; issue: { parent: FamilyParent } }[] };
+      };
+    },
     { id: string }
   >(
-    `query($id: String!) { issue(id: $id) { children(first: 250) { nodes { id identifier title url createdAt state { type } labels { nodes { name } } } } } }`,
+    `query($id: String!) { issue(id: $id) {
+      parent { id identifier labels { nodes { name } } }
+      relations(first: 50) { nodes { type relatedIssue { parent { id identifier labels { nodes { name } } } } } }
+      inverseRelations(first: 50) { nodes { type issue { parent { id identifier labels { nodes { name } } } } } }
+    } }`,
+    { id: ticketId },
+  );
+  const { parent, relations, inverseRelations } = data.issue;
+  const parents = [
+    parent,
+    ...relations.nodes.filter((r) => r.type === "related").map((r) => r.relatedIssue.parent),
+    ...inverseRelations.nodes.filter((r) => r.type === "related").map((r) => r.issue.parent),
+  ].filter((p): p is NonNullable<FamilyParent> => p !== null);
+  const byId = new Map(parents.map((p) => [p.id, { id: p.id, identifier: p.identifier, labels: p.labels.nodes.map((l) => l.name) }]));
+  return [...byId.values()];
+}
+
+/** A sub-ticket, with what it says. */
+export type SubTicket = LabelledTicket & { description: string };
+
+/** The ticket's sub-tickets, whatever their state, oldest first. Up to 250. */
+export async function subTickets(ticketId: string): Promise<SubTicket[]> {
+  const data = await linear().client.request<
+    {
+      issue: {
+        children: {
+          nodes: { id: string; identifier: string; title: string; url: string; description: string | null; createdAt: string; state: { type: string }; labels: { nodes: { name: string }[] } }[];
+        };
+      };
+    },
+    { id: string }
+  >(
+    `query($id: String!) { issue(id: $id) { children(first: 250) { nodes { id identifier title url description createdAt state { type } labels { nodes { name } } } } } }`,
     { id: ticketId },
   );
   return data.issue.children.nodes
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .map((c) => ({ id: c.id, identifier: c.identifier, title: c.title, url: c.url, labels: c.labels.nodes.map((l) => l.name), state: stateOf(c.state.type) }));
+    .map((c) => ({
+      id: c.id,
+      identifier: c.identifier,
+      title: c.title,
+      url: c.url,
+      description: c.description ?? "",
+      labels: c.labels.nodes.map((l) => l.name),
+      state: stateOf(c.state.type),
+    }));
 }
 
 /** How many of the ticket's sub-tickets are neither done nor cancelled. Up to 250. */
@@ -327,4 +388,160 @@ export async function openTicketsWithLabel(label: string, first: number): Promis
     { team: config.linearTeam, label, first: Math.min(first, 250) },
   );
   return data.issues.nodes.map((i) => ({ ...i, description: i.description ?? "" }));
+}
+
+/**
+ * Relates two tickets (Linear's "related", which shows on both). Linear refuses a relation that
+ * exists already, so a refusal is returned, not thrown. Call it in a step of its own.
+ */
+export async function relateTickets(issueId: string, relatedIssueId: string): Promise<{ related: true } | { related: false; error: string }> {
+  return linear()
+    .client.request<{ issueRelationCreate: { success: boolean } }, { input: { issueId: string; relatedIssueId: string; type: string } }>(
+      `mutation($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }`,
+      { input: { issueId, relatedIssueId, type: "related" } },
+    )
+    .then(
+      () => ({ related: true as const }),
+      (err: Error) => ({ related: false as const, error: err.message }),
+    );
+}
+
+/** A team label as the labelling rules read it: its description, and its group's. */
+export type TeamLabel = {
+  name: string;
+  description: string | null;
+  /** The group it belongs to, or null for an ungrouped label. */
+  group: string | null;
+  /** A group itself, which can't be applied: `singleSelect` takes at most one child. */
+  isGroup: boolean;
+  groupType: "singleSelect" | "multiSelect" | null;
+};
+
+/**
+ * Every label in the team (and workspace labels), groups included, without retired or archived
+ * ones. `retiredAt` is newer than this SDK's schema: if Linear refuses it, the labels are read
+ * without it, retired ones included.
+ */
+export async function teamLabels(): Promise<TeamLabel[]> {
+  type Node = { name: string; description: string | null; isGroup: boolean; groupType: string | null; retiredAt?: string | null; parent: { name: string } | null };
+  const read = async (fields: string): Promise<Node[]> => {
+    const out: Node[] = [];
+    let after: string | null = null;
+    do {
+      const data: { issueLabels: { nodes: Node[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await linear().client.request(
+        `query($team: String!, $after: String) {
+          issueLabels(first: 250, after: $after, filter: { or: [{ team: { key: { eq: $team } } }, { team: { null: true } }] }) {
+            nodes { ${fields} }
+            pageInfo { hasNextPage endCursor }
+          }
+        }`,
+        { team: config.linearTeam, after },
+      );
+      out.push(...data.issueLabels.nodes);
+      after = data.issueLabels.pageInfo.hasNextPage ? data.issueLabels.pageInfo.endCursor : null;
+    } while (after);
+    return out;
+  };
+  const fields = "name description isGroup groupType parent { name }";
+  const nodes = await read(`${fields} retiredAt`).catch((err: Error) => {
+    console.warn(`Reading labels without retiredAt: ${err.message}`);
+    return read(fields);
+  });
+  return nodes
+    .filter((l) => !l.retiredAt)
+    .map((l) => ({
+      name: l.name,
+      description: l.description,
+      group: l.parent?.name ?? null,
+      isGroup: l.isGroup,
+      groupType: !l.isGroup ? null : l.groupType === "multiSelect" ? "multiSelect" : "singleSelect",
+    }));
+}
+
+/** A ticket with what it says, its state, and when it was created and completed. */
+export type BugTicket = DescribedTicket & { state: "open" | "done" | "cancelled"; completedAt: string | null; createdAt: string };
+
+type BugNode = { id: string; identifier: string; title: string; url: string; description: string | null; createdAt: string; completedAt: string | null; state: { type: string } };
+
+/** Every ticket in the team matching `filter` (a Linear IssueFilter), newest first, page by page. */
+async function allTickets(filter: Record<string, unknown>): Promise<BugTicket[]> {
+  const out: BugTicket[] = [];
+  let after: string | null = null;
+  do {
+    const data: { issues: { nodes: BugNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await linear().client.request(
+      `query($filter: IssueFilter!, $after: String) {
+        issues(first: 100, after: $after, orderBy: createdAt, filter: $filter) {
+          nodes { id identifier title url description createdAt completedAt state { type } }
+          pageInfo { hasNextPage endCursor }
+        }
+      }`,
+      { filter: { team: { key: { eq: config.linearTeam } }, ...filter }, after },
+    );
+    out.push(...data.issues.nodes.map((i) => ({ ...i, description: i.description ?? "", state: stateOf(i.state.type) })));
+    after = data.issues.pageInfo.hasNextPage ? data.issues.pageInfo.endCursor : null;
+  } while (after);
+  return out;
+}
+
+/**
+ * The team's tickets with the label that are open, or were completed since `completedSince`
+ * (ISO), whatever their assignee, newest first. Every page: no cap.
+ */
+export async function ticketsWithLabelOpenOrDoneSince(label: string, completedSince: string): Promise<BugTicket[]> {
+  return allTickets({
+    labels: { some: { name: { eq: label } } },
+    or: [{ state: { type: { nin: ["completed", "canceled"] } } }, { completedAt: { gt: completedSince } }],
+  });
+}
+
+/** The team's tickets with the label created since `createdSince` (ISO), in any state, newest first. */
+export async function ticketsWithLabelCreatedSince(label: string, createdSince: string): Promise<BugTicket[]> {
+  return allTickets({ labels: { some: { name: { eq: label } } }, createdAt: { gt: createdSince } });
+}
+
+/** A ticket's priority and state now, and the ticket it is marked a duplicate of. */
+export type RatedTicket = {
+  identifier: string;
+  title: string;
+  url: string;
+  priority: Priority;
+  state: "open" | "done" | "cancelled";
+  /** The ticket this one is marked a duplicate of, or null. */
+  duplicateOf: string | null;
+};
+
+/** Each ticket by its identifier (`REC-123`); one that doesn't exist is left out. Up to 50 relations each. */
+export async function ratedTickets(identifiers: readonly string[]): Promise<RatedTicket[]> {
+  const out: RatedTicket[] = [];
+  for (const identifier of identifiers) {
+    const data = await linear()
+      .client.request<
+        {
+          issue: {
+            identifier: string;
+            title: string;
+            url: string;
+            priority: number;
+            state: { type: string };
+            relations: { nodes: { type: string; relatedIssue: { identifier: string } }[] };
+          } | null;
+        },
+        { id: string }
+      >(
+        `query($id: String!) { issue(id: $id) { identifier title url priority state { type } relations(first: 50) { nodes { type relatedIssue { identifier } } } } }`,
+        { id: identifier },
+      )
+      .catch(() => ({ issue: null }));
+    const i = data.issue;
+    if (!i) continue;
+    out.push({
+      identifier: i.identifier,
+      title: i.title,
+      url: i.url,
+      priority: (i.priority >= 0 && i.priority <= 4 ? i.priority : 0) as Priority,
+      state: stateOf(i.state.type),
+      duplicateOf: i.relations.nodes.find((r) => r.type === "duplicate")?.relatedIssue.identifier ?? null,
+    });
+  }
+  return out;
 }

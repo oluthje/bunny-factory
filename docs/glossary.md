@@ -45,15 +45,15 @@ A possible defect, from the code hunt or a hunch, not yet reproduced. It becomes
 _Avoid_: lead, hunch, potential bug, possible defect
 
 **Defect**:
-A reproduced failure of a flow, or a place where the UI or API breaks its documented contract, with evidence and a severity.
-_Avoid_: bug, issue, finding, problem
+A reproduced failure of a flow, or a place where the UI or API breaks its documented contract, with evidence and a severity. A `qa` run files each new one as a Linear ticket labelled Bug, whose priority is its severity; a **known defect** is any open Bug ticket, or one done lately, which a match turns into a regression.
+_Avoid_: bug, issue, finding, problem (Bug is fine as the name of the Linear label)
 
 **Runner gap**:
 Something production does that the runner can't, such as calling a third-party API. A flow stopped by one is **blocked**, never a defect.
 _Avoid_: known gap, limitation, unsupported
 
 **QA verdict**:
-The comment on a `qa-plan` ticket once every filed QA scope has finished: go, go with caveats or no-go, set by rule from the defects' severities.
+The comment on a `qa-plan` ticket once every filed QA scope has finished: go, go with caveats or no-go, set by rule from the defect tickets' priorities.
 _Avoid_: rollup, sign-off, approval, release verdict
 
 ## Services

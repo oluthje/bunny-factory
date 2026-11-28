@@ -25,8 +25,9 @@ export const CANDIDATE_LABEL = `${LABEL_PREFIX}candidate`;
  */
 export const BULK_LABEL = `${LABEL_PREFIX}bulk`;
 /**
- * Set by the factory on every ticket where a QA run posted a defect, and never taken off: how later
- * QA runs find the defects posted so far. A flag, not a task: it queues nothing.
+ * No longer set: QA runs used to put it on every ticket where they posted a defect comment, before
+ * defects became Bug tickets. Kept so the tickets that still carry it aren't read as asking for a
+ * task. A flag, not a task: it queues nothing.
  */
 export const QA_DEFECTS_LABEL = `${LABEL_PREFIX}qa-defects`;
 /**

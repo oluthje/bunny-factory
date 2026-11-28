@@ -41,6 +41,10 @@ import { finished } from "../transitions.ts";
 /** The structured-output pass's `claude --output-format json` result. */
 const PASS_OUT = `${ARTIFACTS}/structured-output.json`;
 const PASS_SCHEMA = `${RUN_DIR}/structured-output.schema.json`;
+/** The follow-up pass's result, schema and question (`Prepared.followUp`). */
+const FOLLOW_UP_OUT = `${ARTIFACTS}/follow-up-output.json`;
+const FOLLOW_UP_SCHEMA = `${RUN_DIR}/follow-up.schema.json`;
+const FOLLOW_UP_PROMPT = `${RUN_DIR}/follow-up.md`;
 /** How long the structured-output pass may take: it only answers from the session, with no tools. */
 const PASS_TIMEOUT_SECONDS = 600;
 /** The most polls of catch-up, 15 seconds apart. */
@@ -49,10 +53,10 @@ const CATCH_UP_POLLS = 80;
 const CATCH_UP_LOG_TAIL_CHARS = 1300;
 /**
  * How long a run may last beyond Claude's time limit, for the sandbox's wall-clock lifetime: catch-up,
- * every structured-output attempt, and half an hour for bundles in and out.
+ * every attempt of the structured-output pass and its follow-up, and half an hour for bundles in and out.
  */
 const RUN_OVERHEAD_MINUTES =
-  (CATCH_UP_POLLS * 15) / 60 + ((STRUCTURED_RETRIES + 1) * PASS_TIMEOUT_SECONDS) / 60 + 30;
+  (CATCH_UP_POLLS * 15) / 60 + (2 * (STRUCTURED_RETRIES + 1) * PASS_TIMEOUT_SECONDS) / 60 + 30;
 
 /** Playwright MCP, pointed at the snapshot's Chromium. Screenshots and videos land in the evidence dir; `devtools` adds the video tools. */
 const MCP_CONFIG = {
@@ -69,6 +73,10 @@ const MCP_CONFIG = {
 };
 
 const runDirFor = (runId: string) => path.join(config.dataDir, "runs", runId);
+
+/** A file on the runner as text, empty when it isn't there. */
+const readRunnerFile = async (id: string, remote: string): Promise<string> =>
+  (await (await getSandbox(id)).fs.downloadFile(remote).catch(() => Buffer.from(""))).toString("utf8");
 
 type RunRequested = { runId: string; ticket: Ticket; task: TaskName };
 
@@ -230,6 +238,7 @@ export const runTicket = inngest.createFunction(
         fs.writeFileSync(path.join(localDir, "prompt.md"), prompt);
         await upload(sb, Buffer.from(prompt), `${RUN_DIR}/prompt.md`);
         for (const doc of settings.docs) await upload(sb, path.join(TASKS_DIR, task, doc), `${RUN_DIR}/${doc}`);
+        for (const [remote, content] of Object.entries(prepared.inputs)) await upload(sb, Buffer.from(content), remote);
         if (settings.browser) await upload(sb, Buffer.from(JSON.stringify(MCP_CONFIG)), `${RUN_DIR}/mcp.json`);
         if (pass) {
           await upload(sb, Buffer.from(pass.schema), PASS_SCHEMA);
@@ -334,43 +343,48 @@ export const runTicket = inngest.createFunction(
       // checks against the schema. The orchestrator checks it again with the same zod schema; on
       // failure it resumes again with the error, up to STRUCTURED_RETRIES times. The orchestrator,
       // not the agent, posts the result. Returns the last error, or null when the output is good.
-      const structuredPass = async ({ parse, retryPrompt }: Pass): Promise<string | null> => {
+      // `name` prefixes its step ids and files: `extract` for the pass, `follow-up` for its follow-up.
+      const structuredPass = async (
+        { parse, retryPrompt }: Pass,
+        files: { name: string; prompt: string; schema: string; out: string },
+      ): Promise<string | null> => {
+        const { name } = files;
         let lastError: string | null = null;
         for (let attempt = 0; attempt <= STRUCTURED_RETRIES; attempt++) {
-          const promptFile = attempt === 0 ? `${RUN_DIR}/extract.md` : `${RUN_DIR}/extract-retry-${attempt}.md`;
-          const started = await step.run(`start-extract-${attempt}`, async () => {
+          const promptFile = attempt === 0 ? files.prompt : `${RUN_DIR}/${name}-retry-${attempt}.md`;
+          const started = await step.run(`start-${name}-${attempt}`, async () => {
             const sb = await getSandbox(id);
             if (attempt > 0) await upload(sb, Buffer.from(retryPrompt(lastError!)), promptFile);
             // Resuming keeps the session id, so every attempt continues the run's own session.
             return startBackground(
               sb,
-              `extract-${attempt}`,
+              `${name}-${attempt}`,
               `cd ~/bunny
                sid=$(grep -m1 -o '"session_id":"[^"]*"' ${ARTIFACTS}/claude.jsonl | cut -d'"' -f4)
-               [ -n "$sid" ] || { echo "no session id in claude.jsonl" > ${ARTIFACTS}/extract-${attempt}.stderr; exit 1; }
+               [ -n "$sid" ] || { echo "no session id in claude.jsonl" > ${ARTIFACTS}/${name}-${attempt}.stderr; exit 1; }
                claude -p --resume "$sid" --tools "" --output-format json \\
-                 --json-schema "$(cat ${PASS_SCHEMA})" \\
-                 < ${promptFile} > ${PASS_OUT} 2> ${ARTIFACTS}/extract-${attempt}.stderr`,
+                 --json-schema "$(cat ${files.schema})" \\
+                 < ${promptFile} > ${files.out} 2> ${ARTIFACTS}/${name}-${attempt}.stderr`,
             );
           });
           let exit: number | null = null;
           for (let i = 0; exit === null && i < Math.ceil(PASS_TIMEOUT_SECONDS / 15); i++) {
-            await step.sleep(`extract-${attempt}-wait-${i}`, "15s");
-            exit = await step.run(`extract-${attempt}-poll-${i}`, async () =>
-              exitCodeOf(await getSandbox(id), `extract-${attempt}`, started),
+            await step.sleep(`${name}-${attempt}-wait-${i}`, "15s");
+            exit = await step.run(`${name}-${attempt}-poll-${i}`, async () =>
+              exitCodeOf(await getSandbox(id), `${name}-${attempt}`, started),
             );
           }
           if (exit === null) {
             // A pass that ran out of time would likely do so again: stop, and go on without its output.
-            await step.run(`stop-extract-${attempt}`, async () =>
+            await step.run(`stop-${name}-${attempt}`, async () =>
               sh(await getSandbox(id), "sudo pkill -f '[c]laude -p --resume' || true"),
             );
             return `The pass timed out after ${PASS_TIMEOUT_SECONDS / 60} minutes.`;
           }
-          lastError = await step.run(`check-extract-${attempt}`, async () => {
+          lastError = await step.run(`check-${name}-${attempt}`, async () => {
             const sb = await getSandbox(id);
-            const text = await sb.fs.downloadFile(PASS_OUT).catch(() => Buffer.from(""));
-            const stderr = await sb.fs.downloadFile(`${ARTIFACTS}/extract-${attempt}.stderr`).catch(() => Buffer.from(""));
+            const text = await sb.fs.downloadFile(files.out).catch(() => Buffer.from(""));
+            const stderr = await sb.fs.downloadFile(`${ARTIFACTS}/${name}-${attempt}.stderr`).catch(() => Buffer.from(""));
             const parsed = parse(text.toString("utf8"), stderr.toString("utf8"));
             return parsed.ok ? null : parsed.error;
           });
@@ -387,7 +401,29 @@ export const runTicket = inngest.createFunction(
           (await step.run(`check-${task}`, async () =>
             (await sh(await getSandbox(id), `test -s ${needs} && echo yes || echo no`)).trim() === "yes",
           )));
-      const passError = runPass ? await structuredPass(pass) : null;
+      const passError = runPass ? await structuredPass(pass, { name: "extract", prompt: `${RUN_DIR}/extract.md`, schema: PASS_SCHEMA, out: PASS_OUT }) : null;
+
+      // 6c. The follow-up pass, when the task asks one from the pass's output: the same session,
+      // asked once more before the runner is gone.
+      let followUp: { structured: string; passError: string | null } | null = null;
+      if (runPass && passError === null && prepared.followUp) {
+        const output = await step.run("read-pass-output", () => readRunnerFile(id, PASS_OUT));
+        const asked = await prepared.followUp.ask(output);
+        if (asked) {
+          await step.run("upload-follow-up", async () => {
+            const sb = await getSandbox(id);
+            await upload(sb, Buffer.from(asked.schema), FOLLOW_UP_SCHEMA);
+            await upload(sb, Buffer.from(asked.prompt), FOLLOW_UP_PROMPT);
+          });
+          const error = await structuredPass(asked, { name: "follow-up", prompt: FOLLOW_UP_PROMPT, schema: FOLLOW_UP_SCHEMA, out: FOLLOW_UP_OUT });
+          const structured = await step.run("read-follow-up-output", async () => {
+            const text = await readRunnerFile(id, FOLLOW_UP_OUT);
+            fs.writeFileSync(path.join(localDir, path.basename(FOLLOW_UP_OUT)), text);
+            return text;
+          });
+          followUp = { structured, passError: error };
+        }
+      }
 
       // 7. Artifacts out, the task's files, plus a bundle per repo with new commits: since the
       // branch's head on GitHub, or since the base where it isn't there yet; none for a task that never
@@ -447,6 +483,7 @@ export const runTicket = inngest.createFunction(
         files: changed.files,
         structured: changed.structured,
         passError,
+        followUp,
         timedOut,
         pushed,
         newHeads,

@@ -1,21 +1,24 @@
 // `qa` walks the flows of one QA scope (its ticket) on the branch its `**Branch:**` line names, with
 // the stack and the browser, and hunts the release changes for suspects. Nothing is pushed. The
-// factory posts one comment per new defect and the coverage summary on the ticket, replies on each
-// known defect the run checked again, and the ticket waits on Oscar. The tree of its prompt is in
+// factory files each new defect as a Bug ticket related to the QA scope (a regression of a done one
+// too), comments on each open known defect the run checked again, and posts the coverage summary on
+// the ticket. Before filing, a follow-up pass asks whether a defect is one another run filed
+// meanwhile. Nothing then waits on Oscar: the tickets are the result. The tree of its prompt is in
 // tasks/README.md; the design is docs/qa-design.md.
 import { config } from "../../src/config.ts";
 import { uploadEvidence } from "../../src/evidence.ts";
 import { commitsBetween } from "../../src/git.ts";
-import { QA_DEFECTS_LABEL } from "../../src/labels.ts";
-import { applyLabels, openTicketsWithLabel, postComment, ticketsWithLabel, ticketThreads } from "../../src/linear.ts";
+import { type BugTicket, createTicket, postComment, relateTickets, teamLabels, ticketsWithLabelCreatedSince, ticketsWithLabelOpenOrDoneSince } from "../../src/linear.ts";
 import { linearComment } from "../../src/logic.ts";
 import { skillSection } from "../../src/prompt.ts";
 import { finish, passResult, type Outcome, type Prepared, type RunContext, type Task } from "../../src/task.ts";
-import { BUG_LABEL, bugDefect, DEFECT_TAG, MAX_BUGS, type KnownDefect, nextDefectNumber, openDefects, RECHECK_TAG, renderKnownDefects } from "./defects.ts";
+import { labelRules, renderLabelRules } from "./bug-labels.ts";
+import { BUG_LABEL, doneSince, KNOWN_DEFECTS, knownDefectsOf, PRIORITY_OF, renderKnownDefectsFile, renderKnownIndex } from "./defects.ts";
+import { type Asked, matchesOf, parseSameAs, sameAsJsonSchema, sameAsPrompt, sameAsRetryPrompt } from "./parallel.ts";
 import { FINDINGS, promptVars } from "./prompt.ts";
 import { MAX_COMMITS, RELEASED, renderReleaseChanges, type RepoChanges } from "./release.ts";
-import { COVERAGE_TAG, type DefectLinks, noLongerReproduces, renderCoverage, renderDefect, stillReproduces, testedOn } from "./report.ts";
-import { parseQaResult, qaResultJsonSchema, qaRetryPrompt } from "./result.ts";
+import { bugTitle, COVERAGE_TAG, type DefectLinks, noLongerReproduces, renderBugTicket, renderCoverage, reproducedComment, testedOn } from "./report.ts";
+import { isFiled, type KnownRefs, parseQaResult, type QaResult, qaResultJsonSchema, qaRetryPrompt } from "./result.ts";
 import { branchOf, interfaceOf, QA_TIME_LIMIT_MINUTES } from "./scope.ts";
 
 export const qa: Task = {
@@ -40,73 +43,111 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
       : Promise.all(config.repos.map(async (repo) => ({ repo, changes: await commitsBetween(repo, RELEASED, base, MAX_COMMITS) }))),
   );
 
-  // Open bug tickets, and the defects earlier QA runs posted that still reproduced.
-  const { known, nextNumber } = await step.run("gather-known-defects", async () => {
-    const posted: KnownDefect[] = [];
-    for (const t of await ticketsWithLabel(QA_DEFECTS_LABEL)) {
-      if (t.state === "cancelled") continue;
-      posted.push(...openDefects(t, await ticketThreads(t.id)));
-    }
-    const bugs = (await openTicketsWithLabel(BUG_LABEL, MAX_BUGS)).map(bugDefect);
-    return { known: [...posted, ...bugs], nextNumber: nextDefectNumber(await ticketThreads(ticket.id)) };
+  // The Bug tickets to match against, and when this run started: a Bug ticket created after it
+  // was filed by a run in parallel, which this one couldn't see.
+  const { known, startedAt } = await step.run("gather-known-bugs", async () => {
+    const now = new Date();
+    return { known: knownDefectsOf(await ticketsWithLabelOpenOrDoneSince(BUG_LABEL, doneSince(now))), startedAt: now.toISOString() };
   });
+  const knownRefs: KnownRefs = new Map(known.map((k) => [k.ref, { done: k.done }]));
   const knownByRef = new Map(known.map((k) => [k.ref, k]));
+  const rules = labelRules(await step.run("gather-labels", () => teamLabels()));
   // Read in a step: a replay after a deploy that edits the skill keeps the prompt the run started with.
   const runnerGaps = await step.run("read-runner-gaps", () => skillSection("factory-stack", "Runner gaps"));
+
+  // What the follow-up asked, for conclude: the Bug tickets filed meanwhile, and the defects asked
+  // about. The engine calls `ask` before `conclude` on every replay, from memoized steps, so both
+  // are set again before conclude reads them.
+  let filedMeanwhile: BugTicket[] = [];
+  let asked: Asked[] = [];
+  const parse = (text: string) => parseQaResult(text, knownRefs, rules);
+  const toFile = (r: QaResult): Asked[] => r.defects.flatMap((d, i) => (isFiled(d, knownRefs) ? [{ number: i + 1, defect: d }] : []));
 
   return {
     vars: promptVars({
       releaseChanges: renderReleaseChanges(base, releaseChanges),
-      knownDefects: renderKnownDefects(known),
+      knownDefects: renderKnownIndex(known),
+      labelRules: renderLabelRules(rules),
       runnerGaps,
     }),
     outputs: { findings: FINDINGS },
+    inputs: { [KNOWN_DEFECTS]: renderKnownDefectsFile(known) },
     pass: {
       schema: qaResultJsonSchema(),
-      parse: (text, stderr) => parseQaResult(text, new Set(knownByRef.keys()), stderr),
+      parse: (text, stderr) => parseQaResult(text, knownRefs, rules, stderr),
       retryPrompt: qaRetryPrompt,
       needs: FINDINGS,
     },
+    followUp: {
+      ask: async (structured) => {
+        const parsed = parse(structured);
+        asked = parsed.ok ? toFile(parsed.result) : [];
+        if (!asked.length) return null;
+        filedMeanwhile = await step.run("gather-bugs-filed-meanwhile", () => ticketsWithLabelCreatedSince(BUG_LABEL, startedAt));
+        if (!filedMeanwhile.length) return null;
+        const filed = filedMeanwhile;
+        const question = asked;
+        return { prompt: sameAsPrompt(question, filed), schema: sameAsJsonSchema(), parse: (text, stderr) => parseSameAs(text, question, filed, stderr), retryPrompt: sameAsRetryPrompt };
+      },
+    },
 
-    conclude: async ({ files, structured, passError, timedOut }: Outcome) => {
+    conclude: async ({ files, structured, passError, followUp, timedOut }: Outcome) => {
       const findings = files.findings!.trim();
-      const extracted = !findings ? null : passResult(passError, () => parseQaResult(structured, new Set(knownByRef.keys())));
+      const extracted = !findings ? null : passResult(passError, () => parse(structured));
       const result = extracted?.ok ? extracted.result : null;
-      // A run that ran out of time still posts what it found: its unreached flows say how far it got.
+      // A run that ran out of time still files what it found: its unreached flows say how far it got.
       const status = timedOut ? "timed_out" : result ? "succeeded" : "failed";
       const tested = testedOn(base, baseShas);
+      const scope = { identifier: ticket.identifier, url: ticket.url };
+
+      // A failed duplicate check files every defect anyway: a duplicate is cheaper than a lost defect.
+      const sameAs = followUp && !followUp.passError ? parseSameAs(followUp.structured, asked, filedMeanwhile) : null;
+      const matches = matchesOf(sameAs?.ok ? sameAs.sameAs : null);
+      const meanwhile = new Map(filedMeanwhile.map((t) => [t.identifier, t]));
 
       let coverage: string | null = null;
+      let filedCount = 0;
       if (result) {
         const evidence = [...result.flows, ...result.defects, ...result.suspects].flatMap((x) => x.evidence.map((e) => e.file));
         const uploads = await step.run("upload-evidence", () => uploadEvidence(localDir, evidence));
 
-        // A new defect gets its own comment; a known one that reproduced, a reply where it lives.
+        // A new defect, or a regression of a done one, gets a ticket; one that matched an open known
+        // defect, or a ticket another run filed meanwhile, a comment on that ticket. Each is related
+        // to the QA scope, which is how the QA verdict's watch hears of its priority changing.
         const defectLinks: DefectLinks = [];
-        let number = nextNumber;
         for (const [i, d] of result.defects.entries()) {
-          const match = d.knownAs ? knownByRef.get(d.knownAs)! : null;
-          if (match) {
-            await step.run(`recheck-defect-${i}`, () =>
-              postComment(match.ticketId, linearComment(stillReproduces(d, tested, uploads), runId, RECHECK_TAG), match.commentId ?? undefined),
-            );
-            defectLinks.push({ label: match.ref, url: match.url });
-          } else {
-            const n = number++;
-            const posted = await step.run(`post-defect-${i}`, () => postComment(ticket.id, linearComment(renderDefect(n, d, uploads), runId, DEFECT_TAG)));
-            defectLinks.push({ label: `QA-${n}`, url: posted.url });
+          const known = d.knownAs ? knownByRef.get(d.knownAs)! : null;
+          const other = meanwhile.get(matches.get(i + 1) ?? "");
+          const existing = known && !known.done ? { id: known.ticketId, identifier: known.ref, url: known.url } : (other ?? null);
+          if (existing) {
+            await step.run(`comment-reproduced-${i}`, () => postComment(existing.id, linearComment(reproducedComment(d, tested, scope, uploads), runId)));
+            await step.run(`relate-reproduced-${i}`, () => relateTickets(existing.id, ticket.id));
+            defectLinks.push({ identifier: existing.identifier, url: existing.url, known: true });
+            continue;
           }
-        }
-        // A known defect whose steps passed: fixed, or it didn't reproduce.
-        for (const [i, f] of result.flows.entries()) {
-          const match = f.knownAs ? knownByRef.get(f.knownAs)! : null;
-          if (!match) continue;
-          await step.run(`recheck-flow-${i}`, () =>
-            postComment(match.ticketId, linearComment(noLongerReproduces(f, tested, uploads), runId, RECHECK_TAG), match.commentId ?? undefined),
+          const regressionOf = known?.done ? known : null;
+          const filed = await step.run(`file-defect-${i}`, () =>
+            createTicket({
+              title: bugTitle(d, regressionOf),
+              description: renderBugTicket({ defect: d, branch: base, scope, uploads, regressionOf }),
+              labels: [BUG_LABEL, ...d.labels],
+              priority: PRIORITY_OF[d.severity],
+              unassigned: true,
+            }),
           );
+          filedCount++;
+          await step.run(`relate-defect-${i}`, () => relateTickets(filed.id, ticket.id));
+          if (regressionOf) await step.run(`relate-regression-${i}`, () => relateTickets(filed.id, regressionOf.ticketId));
+          defectLinks.push({ identifier: filed.identifier, url: filed.url, known: false });
         }
-        // Later QA runs find this ticket's defects by the flag.
-        if (number > nextNumber) await step.run("flag-defects", () => applyLabels(ticket.id, { add: [QA_DEFECTS_LABEL], remove: [] }));
+        // An open known defect whose steps passed: fixed, or it didn't reproduce. Nothing is closed;
+        // a done one needs no word.
+        for (const [i, f] of result.flows.entries()) {
+          const known = f.knownAs ? knownByRef.get(f.knownAs)! : null;
+          if (!known || known.done) continue;
+          await step.run(`comment-no-longer-${i}`, () => postComment(known.ticketId, linearComment(noLongerReproduces(f, tested, scope, uploads), runId)));
+          await step.run(`relate-no-longer-${i}`, () => relateTickets(known.ticketId, ticket.id));
+        }
         coverage = renderCoverage({ result, defectLinks, uploads, branch: base, shas: baseShas, scope: interfaceOf(ticket.description) });
       }
 
@@ -116,17 +157,22 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
             ? `Timed out after ${timeLimitMinutes} minutes without writing findings.`
             : "Finished without writing findings."
           : !result
-            ? `QA'd, **without a readable coverage** (${extracted && !extracted.ok ? extracted.error : "no coverage"}). Nothing was posted from it; the findings are below.`
+            ? `QA'd, **without a readable coverage** (${extracted && !extracted.ok ? extracted.error : "no coverage"}). Nothing was filed from it; the findings are below.`
             : timedOut
               ? `Timed out after ${timeLimitMinutes} minutes: the flows not reached say how far it got.`
               : null;
+        const checkFailed = sameAs && !sameAs.ok ? sameAs.error : followUp?.passError;
+        const note = result && checkFailed && filedCount
+          ? `The check against Bug tickets filed meanwhile failed (${checkFailed}): its new tickets may duplicate another QA scope's.`
+          : null;
         const body = coverage ?? (findings ? `+++ Findings\n\n${findings}\n\n+++` : "");
-        const text = [head, body].filter(Boolean).join("\n\n");
+        const text = [head, note, body].filter(Boolean).join("\n\n");
         const error = !findings ? "The agent wrote no findings." : !result ? `No coverage: ${extracted && !extracted.ok ? extracted.error : "none"}` : null;
         await finish({
           runId,
           ticketId: ticket.id,
-          end: { status, next: "human" },
+          // The tickets it filed and commented on are the result: a finished run waits on no one.
+          end: { status, next: status === "succeeded" ? "done" : "human" },
           text,
           record: error ? { error } : {},
           // Only a real coverage summary is tagged: a failure note must not hide the last one.

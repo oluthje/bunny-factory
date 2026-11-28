@@ -18,9 +18,15 @@ They decide where depth goes: which areas get QA scopes of their own, and which 
 
 ## Known defects
 
-Open bug tickets, and the defects earlier QA runs posted that no run has since found gone. A known defect in an area belongs in that QA scope's flows, so its `qa` run checks it again.
+Every open Bug ticket in the team, and those done in the last 60 days. The index below has one line each; their descriptions are in `{{knownDefectsPath}}`, each in a `<known-defect ref="REC-…">` block, so grep it for an area's screens and features. An open known defect in an area belongs in that QA scope's flows, so its `qa` run checks it again.
 
 {{knownDefects}}
+
+## Already covered
+
+The open QA scopes other plans of this branch filed, with their flows. Their ground is taken: propose no flow that is already in one of them, and no QA scope for an area they cover whole.
+
+{{alreadyCovered}}
 
 ## Runner gaps
 

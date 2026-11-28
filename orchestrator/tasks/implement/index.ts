@@ -67,6 +67,8 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
   return {
     vars: promptVars({ feedback: feedback?.markdown ?? null, thread, base }),
     outputs: { prBody: PR_BODY },
+    inputs: {},
+    followUp: null,
     // One reply per review thread the update was given.
     pass:
       handles.length > 0

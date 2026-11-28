@@ -1,11 +1,14 @@
 // The QA verdict on a qa-plan ticket, once every filed QA scope has finished: go, go with caveats or
-// no-go, by rule from the defects' severities after Oscar's regrades, with a duplicate pair counted
-// once at the graver severity. It reads what the qa runs posted (tasks/qa/defects.ts and report.ts)
-// and the proposals' Needs a human. Pure: no I/O, so it is unit-tested in verdict.test.ts.
+// no-go, by rule from the defects' severities. A defect is a ticket: the ones each QA scope's last
+// coverage names (the tickets it filed, the known ones that reproduced), each at its Linear priority
+// now, so Oscar regrades by changing it. A Canceled ticket doesn't count; one marked a duplicate
+// counts once with what it duplicates, at the graver severity. It reads the coverage qa posts
+// (tasks/qa/report.ts) and the proposals' Needs a human. Pure: no I/O, so it is unit-tested in
+// verdict.test.ts.
 import { createHash } from "node:crypto";
-import type { ThreadedComment } from "../../src/linear.ts";
+import type { RatedTicket, ThreadedComment } from "../../src/linear.ts";
 import { commentText, hasCommentTag, isFactoryComment } from "../../src/logic.ts";
-import { DEFECT_TAG, duplicateOf, graver, NO_LONGER_REPRODUCES, parseDefect, RECHECK_TAG, regradeOf, type Severity, SEVERITIES, defectRef } from "../qa/defects.ts";
+import { graver, type Severity, SEVERITIES, severityOf } from "../qa/defects.ts";
 import { COVERAGE_TAG, type Coverage, parseCoverage } from "../qa/report.ts";
 
 /** The tag on the QA verdict's marker line: the last one is compared before posting another. */
@@ -13,18 +16,11 @@ export const VERDICT_TAG = "qa verdict";
 
 export type Verdict = "go" | "go with caveats" | "no-go";
 
-/** A defect the QA verdict counts, with its severity after any regrade. */
-export type Counted = { ref: string; url: string; title: string; severity: Severity; scope: string; duplicateOf: string | null };
+/** A defect the QA verdict counts: a ticket, at its severity, with the QA scopes that hit it. */
+export type Counted = { identifier: string; url: string; title: string; severity: Severity; scopes: string[] };
 
 /** A filed QA scope, as the QA verdict sees it. */
 export type ScopeState = { identifier: string; title: string; url: string; finished: boolean; coverage: Coverage | null };
-
-const isOscars = (c: ThreadedComment) => c.isMe && !isFactoryComment(c.body);
-
-/** Oscar's latest answer of a kind in a comment's thread. */
-function latestInThread<T>(comments: readonly ThreadedComment[], top: ThreadedComment, read: (text: string) => T | null): T | null {
-  return comments.filter((c) => c.parentId === top.id && isOscars(c)).map((c) => read(c.body)).filter((x): x is T => x !== null).at(-1) ?? null;
-}
 
 /**
  * The coverage of the ticket's last run, or null when that run posted none (it failed, or is still
@@ -36,74 +32,51 @@ export function lastRunCoverage(comments: readonly ThreadedComment[]): Coverage 
   return report && hasCommentTag(report.body, COVERAGE_TAG) ? parseCoverage(commentText(report.body)) : null;
 }
 
-/** A run's own report: a factory comment naming its run, and not one of its defects. */
-const isRunReport = (body: string) => isFactoryComment(body) && body.split("\n", 1)[0]!.includes(" · run `") && !hasCommentTag(body, DEFECT_TAG);
-
 /**
- * Each defect once per QA scope: a defect the scope's later run met again as a known one counts at
- * that run's severity (unless regraded), in place of the one it was posted with.
+ * A run's own report: a factory comment naming its run. Before defects were tickets, a run also
+ * posted one comment per defect, tagged `qa defect`, before its coverage: never after it, so the
+ * last report is still the coverage.
  */
-export function perScope(posted: readonly Counted[], known: readonly Counted[]): Counted[] {
-  const byRef = new Map(posted.map((d) => [d.ref, d]));
-  for (const k of known) byRef.set(k.ref, { ...byRef.get(k.ref), ...k, title: k.title || byRef.get(k.ref)?.title || "" });
-  return [...byRef.values()];
+const isRunReport = (body: string) => isFactoryComment(body) && body.split("\n", 1)[0]!.includes(" · run `");
+
+/** Every ticket the QA scopes' coverages name, each once: what to ask Linear for. */
+export const defectTickets = (scopes: readonly ScopeState[]): string[] => [...new Set(scopes.flatMap((s) => s.coverage?.defects.map((d) => d.identifier) ?? []))];
+
+/** The tickets the rated ones are marked duplicates of that aren't rated yet: what to ask Linear for next. */
+export function missingTargets(rated: readonly RatedTicket[]): string[] {
+  const have = new Set(rated.map((r) => r.identifier));
+  return [...new Set(rated.flatMap((r) => (r.duplicateOf && !have.has(r.duplicateOf) ? [r.duplicateOf] : [])))];
 }
 
 /**
- * The defects posted on one ticket that still count: each with Oscar's latest regrade and
- * duplicate mark from its thread, without the ones a later run found gone.
+ * Each defect once. A ticket marked a duplicate joins what it duplicates (to the end of the chain; a
+ * loop ends at its smallest identifier), at the gravest severity among them. A group whose end is
+ * Canceled without being a duplicate doesn't count, nor does a ticket Linear doesn't know.
  */
-export function postedDefects(ticket: { identifier: string }, scope: string, comments: readonly ThreadedComment[]): Counted[] {
-  return comments.flatMap((top) => {
-    const d = top.parentId === null ? parseDefect(top.body) : null;
-    if (!d) return [];
-    const recheck = comments.filter((r) => r.parentId === top.id && hasCommentTag(r.body, RECHECK_TAG)).at(-1);
-    if (recheck && commentText(recheck.body).startsWith(NO_LONGER_REPRODUCES)) return [];
-    return [
-      {
-        ref: defectRef(ticket.identifier, d.number),
-        url: top.url,
-        title: d.title,
-        severity: latestInThread(comments, top, regradeOf) ?? d.severity,
-        scope,
-        duplicateOf: latestInThread(comments, top, duplicateOf),
-      },
-    ];
-  });
-}
-
-/**
- * A known defect a QA scope's run found still reproducing: at the severity that run gave it, unless
- * Oscar regraded it in its own thread (`thread` is the ticket a QA defect was posted on; null for a
- * bug ticket, which has no thread to regrade in).
- */
-export function knownCounted(k: Coverage["known"][number], scope: string, thread: { identifier: string; comments: readonly ThreadedComment[] } | null): Counted {
-  const posted = thread ? postedDefects(thread, scope, thread.comments).find((d) => d.ref === k.ref) : undefined;
-  const top = posted ? thread!.comments.find((c) => c.url === posted.url) : undefined;
-  const regraded = top ? latestInThread(thread!.comments, top, regradeOf) : null;
-  return { ref: k.ref, url: k.url, title: posted?.title ?? "", severity: regraded ?? k.severity, scope, duplicateOf: posted?.duplicateOf ?? null };
-}
-
-/** Each defect once: a duplicate pair (or chain) becomes its first member, at the gravest severity. */
-export function countOnce(defects: readonly Counted[]): Counted[] {
-  const byRef = new Map(defects.map((d) => [d.ref, d]));
-  // Follow the duplicate marks to the end; a loop (A of B, B of A) ends at its smallest reference.
-  const root = (d: Counted): Counted => {
-    const seen: Counted[] = [];
-    let at: Counted | undefined = d;
+export function countDefects(scopes: readonly ScopeState[], rated: readonly RatedTicket[]): Counted[] {
+  const byId = new Map(rated.map((r) => [r.identifier, r]));
+  const root = (r: RatedTicket): RatedTicket => {
+    const seen: RatedTicket[] = [];
+    let at: RatedTicket | undefined = r;
     while (at && !seen.includes(at)) {
       seen.push(at);
-      at = at.duplicateOf ? byRef.get(at.duplicateOf) : undefined;
+      at = at.duplicateOf ? byId.get(at.duplicateOf) : undefined;
     }
     if (!at) return seen.at(-1)!;
     const loop = seen.slice(seen.indexOf(at));
-    return loop.reduce((min, x) => (x.ref < min.ref ? x : min));
+    return loop.reduce((min, x) => (x.identifier < min.identifier ? x : min));
   };
   const groups = new Map<string, Counted>();
-  for (const d of defects) {
-    const r = root(d);
-    const g = groups.get(r.ref);
-    groups.set(r.ref, { ...r, severity: graver(g?.severity ?? r.severity, d.severity) });
+  for (const s of scopes) {
+    for (const d of s.coverage?.defects ?? []) {
+      const t = byId.get(d.identifier);
+      if (!t) continue;
+      const r = root(t);
+      if (r.state === "cancelled" && r.duplicateOf === null) continue;
+      const g = groups.get(r.identifier);
+      const severity = graver(g?.severity ?? severityOf(r.priority), severityOf(t.priority));
+      groups.set(r.identifier, { identifier: r.identifier, url: r.url, title: r.title, severity, scopes: [...new Set([...(g?.scopes ?? []), s.identifier])] });
+    }
   }
   return [...groups.values()];
 }
@@ -124,12 +97,11 @@ export const fingerprintOf = (text: string): string | null => FINGERPRINT.exec(t
 /** The QA verdict's text. Only called once every QA scope has finished, so each has its coverage. */
 export function renderVerdict(args: { scopes: readonly ScopeState[]; defects: readonly Counted[]; needsHuman: readonly string[] }): string {
   const { scopes, defects, needsHuman } = args;
-  const once = countOnce(defects);
-  const verdict = verdictOf(once);
+  const verdict = verdictOf(defects);
   const branch = scopes.find((s) => s.coverage)?.coverage!.branch ?? "unknown";
-  const tally = SEVERITIES.map((s) => `${once.filter((d) => d.severity === s).length} ${s}`).join(", ");
+  const tally = SEVERITIES.map((s) => `${defects.filter((d) => d.severity === s).length} ${s}`).join(", ");
 
-  const bySeverity = (scope: string, s: Severity) => defects.filter((d) => d.scope === scope && d.severity === s).length;
+  const bySeverity = (scope: string, s: Severity) => defects.filter((d) => d.scopes.includes(scope) && d.severity === s).length;
   const table = [
     "| QA scope | Passed | Blocker | High | Medium | Low | Blocked | Not reached |",
     "|---|---|---|---|---|---|---|---|",
@@ -139,7 +111,7 @@ export function renderVerdict(args: { scopes: readonly ScopeState[]; defects: re
     }),
   ].join("\n");
 
-  const grave = once.filter((d) => d.severity === "Blocker" || d.severity === "High");
+  const grave = defects.filter((d) => d.severity === "Blocker" || d.severity === "High");
   const commits = [...new Set(scopes.map((s) => s.coverage!.commits))];
   const human = [
     ...needsHuman,
@@ -151,14 +123,14 @@ export function renderVerdict(args: { scopes: readonly ScopeState[]; defects: re
 
   const body = [
     `**QA verdict: ${verdict}** · \`${branch}\``,
-    `${tally}: each defect once, after Oscar's regrades.`,
+    `${tally}: each defect ticket once, at its priority now. A Canceled ticket doesn't count; a duplicate counts with what it duplicates.`,
     table,
-    ...(grave.length ? [`**Blockers and Highs**\n\n${grave.map((d) => `- **${d.severity}** [${d.ref}](${d.url})${d.title ? ` ${d.title}` : ""}`).join("\n")}`] : []),
+    ...(grave.length ? [`**Blockers and Highs**\n\n${grave.map((d) => `- **${d.severity}** [${d.identifier}](${d.url}) ${d.title}`).join("\n")}`] : []),
     commits.length === 1
       ? `**Commits tested:** ${commits[0]}`
       : `**Commits tested**\n\n${scopes.map((s) => `- ${s.identifier}: ${s.coverage!.commits}`).join("\n")}`,
     `**Needs a human**\n\n${human.length ? human.map((h) => `- ${h}`).join("\n") : "None."}`,
   ].join("\n\n");
-  // Posted again only when this changes: a regrade, a duplicate mark, a QA scope run again.
+  // Posted again only when this changes: a priority, a ticket cancelled or marked a duplicate, a QA scope run again.
   return `${body}\n\n_Fingerprint \`${createHash("sha256").update(body).digest("hex").slice(0, 12)}\`_`;
 }

@@ -32,6 +32,8 @@ async function prepare({ step, runId, ticket, localDir, timeLimitMinutes }: RunC
   return {
     vars: promptVars(thread),
     outputs: { findings: FINDINGS },
+    inputs: {},
+    followUp: null,
     pass: {
       schema: exploreResultJsonSchema(),
       parse: (text, stderr) => parseExploreResult(text, stderr),
