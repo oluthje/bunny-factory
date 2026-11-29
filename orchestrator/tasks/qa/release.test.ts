@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderReleaseChanges } from "./release.ts";
+import { CHURN_DAYS, renderChurn, renderReleaseChanges } from "./release.ts";
 
 const commit = (sha: string, subject: string, body = "") => ({ sha, subject, body });
 
@@ -40,5 +40,15 @@ describe("renderReleaseChanges", () => {
   it("makes a run on production, or on a branch that adds nothing, a whole-area run", () => {
     expect(renderReleaseChanges("production", [])).toMatch(/whole-area run/);
     expect(renderReleaseChanges("main", [{ repo: "api", changes: { total: 0, commits: [] } }])).toMatch(/adds nothing.*whole-area run/);
+  });
+});
+
+describe("renderChurn", () => {
+  it("lists what landed lately per repo, and says so when nothing did", () => {
+    const text = renderChurn("main", [{ repo: "api", changes: { commits: [commit("abcdef1234", "Prorate on plan change (REC-88)")], total: 1 } }, { repo: "app", changes: null }]);
+    expect(text).toContain(`What landed on \`main\` in the last ${CHURN_DAYS} days`);
+    expect(text).toContain("### api (1 commit)\n\n- `abcdef1` Prorate on plan change (REC-88)");
+    expect(text).not.toContain("### app");
+    expect(renderChurn("main", [])).toMatch(/^None: nothing landed/);
   });
 });

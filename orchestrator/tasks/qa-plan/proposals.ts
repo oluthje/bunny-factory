@@ -7,7 +7,7 @@ import type { TicketComment } from "../../src/comments.ts";
 import type { FiledTicket } from "../../src/linear.ts";
 import { hasCommentTag, isFactoryComment } from "../../src/logic.ts";
 import { parseStructuredOutput, structuredRetryPrompt, toCliJsonSchema } from "../../src/structured.ts";
-import { markOf, renderScope, SCOPE_BUDGET_MINUTES, scopeMinutes, scopeTitle } from "../qa/scope.ts";
+import { markOf, type QaMode, renderScope, SCOPE_BUDGET_MINUTES, scopeMinutes, scopeTitle } from "../qa/scope.ts";
 
 /** The tag on the proposals comment's marker line: a later qa-plan run and the QA verdict read it. */
 export const PROPOSALS_TAG = "qa-plan proposals";
@@ -108,7 +108,7 @@ export const toFile = (p: Proposals, filed: Filed): Scope[] => p.scopes.filter((
  * A QA scope's description, each owner named by its title, and by its ticket when that is filed
  * already: a ticket filed later doesn't rewrite the descriptions filed before it.
  */
-export function scopeDescription(s: Scope, p: Proposals, branch: string, filed: Filed): string {
+export function scopeDescription(s: Scope, p: Proposals, branch: string, mode: QaMode, filed: Filed): string {
   const owner = (n: number) => {
     const o = p.scopes.find((x) => x.number === n)!;
     const ticket = filedAs(o, filed);
@@ -116,6 +116,7 @@ export function scopeDescription(s: Scope, p: Proposals, branch: string, filed: 
   };
   return renderScope({
     branch,
+    mode,
     area: s.area,
     interface: s.interface,
     flows: s.flows,
@@ -132,7 +133,7 @@ export const anyProposed = (p: Proposals, filed: Filed): boolean => p.scopes.som
  * proposed, each folded under its number and title, then what needs a human, and what to reply
  * while anything is still proposed.
  */
-export function renderProposals(p: Proposals, branch: string, filed: Filed, written: string): string {
+export function renderProposals(p: Proposals, branch: string, mode: QaMode, filed: Filed, written: string): string {
   const isFiled = p.scopes.filter((s) => filedAs(s, filed));
   const proposed = p.scopes.filter((s) => !filedAs(s, filed));
   const counts = [isFiled.length ? `${isFiled.length} filed` : "", proposed.length ? `${proposed.length} ${isFiled.length ? "still proposed" : "proposed"}` : ""].filter(Boolean).join(", ");
@@ -146,7 +147,7 @@ export function renderProposals(p: Proposals, branch: string, filed: Filed, writ
         })
         .join("\n")}`
     : "";
-  const folds = proposed.map((s) => `+++ ${s.number}. ${scopeTitle(s.area)}\n\n${scopeDescription(s, p, branch, filed)}\n\n+++`);
+  const folds = proposed.map((s) => `+++ ${s.number}. ${scopeTitle(s.area)}\n\n${scopeDescription(s, p, branch, mode, filed)}\n\n+++`);
   const proposedHead = proposed.length && isFiled.length ? `**Still proposed**: ${proposed.map((s) => s.number).join(", ")}` : "";
   const needsHuman = `**Needs a human**\n\n${p.needsHuman.length ? p.needsHuman.map((n) => `- ${n}`).join("\n") : "None."}`;
   const ask = proposed.length

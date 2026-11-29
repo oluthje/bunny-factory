@@ -149,6 +149,34 @@ export function importAndPush(repo: string, bundleFile: string, branch: string):
 export type LoggedCommit = { sha: string; subject: string; body: string };
 
 /**
+ * The first-parent commits on `branch` in the last `days` days, newest first, up to `max`: where the
+ * code is churning. Null when the repo has no such branch on GitHub.
+ */
+export function commitsSince(repo: string, branch: string, days: number, max: number): Promise<{ commits: LoggedCommit[]; total: number } | null> {
+  return withMirror(repo, async () => {
+    const dir = mirrorDir(repo);
+    if (!(await fetchBranch(repo, branch))) return null;
+    const ref = `refs/heads/${branch}`;
+    const since = `--since=${days} days ago`;
+    const total = Number(await git(["rev-list", "--count", "--first-parent", since, ref], { cwd: dir }));
+    const log = await git(["log", "--first-parent", since, `--max-count=${max}`, "--format=%H%x1f%s%x1f%b%x1e", ref], { cwd: dir });
+    return { commits: parseLog(log), total };
+  });
+}
+
+/** `git log --format=%H%x1f%s%x1f%b%x1e` output, one commit per record. */
+function parseLog(log: string): LoggedCommit[] {
+  return log
+    .split("\x1e")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [sha = "", subject = "", body = ""] = entry.split("\x1f");
+      return { sha, subject, body: body.trim() };
+    });
+}
+
+/**
  * The first-parent commits in `to` that `from` doesn't have, newest first, up to `max`: what
  * shipping `to` over `from` would add. Null when the repo has neither branch on GitHub, or only
  * `to` and not `from`.
@@ -160,14 +188,6 @@ export function commitsBetween(repo: string, from: string, to: string, max: numb
     const range = `refs/heads/${from}..refs/heads/${to}`;
     const total = Number(await git(["rev-list", "--count", "--first-parent", range], { cwd: dir }));
     const log = await git(["log", "--first-parent", `--max-count=${max}`, "--format=%H%x1f%s%x1f%b%x1e", range], { cwd: dir });
-    const commits = log
-      .split("\x1e")
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-      .map((entry) => {
-        const [sha = "", subject = "", body = ""] = entry.split("\x1f");
-        return { sha, subject, body: body.trim() };
-      });
-    return { commits, total };
+    return { commits: parseLog(log), total };
   });
 }

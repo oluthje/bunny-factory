@@ -77,8 +77,8 @@ describe("filing", () => {
   });
 
   it("names each owner by its title and, once filed, its ticket", () => {
-    expect(scopeDescription(p.scopes[0]!, p, "main", {})).toMatch(/- Invoice PDFs, refunds → QA: Billing$/);
-    expect(scopeDescription(p.scopes[0]!, p, "main", { billing: { id: "b", identifier: "REC-201", url: "u", cancelled: false } })).toContain(
+    expect(scopeDescription(p.scopes[0]!, p, "main", "find", {})).toMatch(/- Invoice PDFs, refunds → QA: Billing$/);
+    expect(scopeDescription(p.scopes[0]!, p, "main", "find", { billing: { id: "b", identifier: "REC-201", url: "u", cancelled: false } })).toContain(
       "- Invoice PDFs, refunds → QA: Billing (REC-201)",
     );
   });
@@ -87,6 +87,7 @@ describe("filing", () => {
     const text = renderProposals(
       { ...p, needsHuman: ["Invoice emails: third-party APIs unreachable"] },
       "release/2026-11-25",
+      "verify",
       { billing: { id: "b", identifier: "REC-201", url: "https://linear/REC-201", cancelled: false } },
       "## Decisions\n\nSplit billing from checkout.",
     );
@@ -99,7 +100,7 @@ describe("filing", () => {
   });
 
   it("on a first run lists the proposals alone", () => {
-    const text = renderProposals(p, "main", {}, "notes");
+    const text = renderProposals(p, "main", "find", {}, "notes");
     expect(text).toMatch(/^\*\*QA scopes\*\* for `main`: 3 proposed\.\n\n\+\+\+ 1\. QA: Portal checkout/);
     expect(text).not.toContain("**Filed**");
     expect(text).not.toContain("**Still proposed**");
@@ -113,7 +114,7 @@ describe("filing", () => {
     };
     expect(anyProposed(p, all)).toBe(false);
     expect(anyProposed(p, { billing: all.billing! })).toBe(true);
-    const text = renderProposals(p, "main", all, "notes");
+    const text = renderProposals(p, "main", "find", all, "notes");
     expect(text).toMatch(/^\*\*QA scopes\*\* for `main`: 3 filed\. Nothing is left to accept\./);
     expect(text).toContain("- 3. QA: Settings: [REC-202](u2) (cancelled)");
     expect(text).not.toContain("Reply with");
@@ -140,8 +141,8 @@ describe("the thread", () => {
 
 describe("needsHumanOf", () => {
   it("reads back the list renderProposals writes, for the QA verdict", () => {
-    const text = renderProposals(proposals([scope()], ["Invoice emails: third-party APIs unreachable", "SSO: login route 502"]), "main", {}, "notes");
+    const text = renderProposals(proposals([scope()], ["Invoice emails: third-party APIs unreachable", "SSO: login route 502"]), "main", "find", {}, "notes");
     expect(needsHumanOf(text)).toEqual(["Invoice emails: third-party APIs unreachable", "SSO: login route 502"]);
-    expect(needsHumanOf(renderProposals(proposals([scope()]), "main", {}, "notes"))).toEqual([]);
+    expect(needsHumanOf(renderProposals(proposals([scope()]), "main", "find", {}, "notes"))).toEqual([]);
   });
 });

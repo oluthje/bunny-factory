@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchOf, flowsOf, interfaceOf, renderScope, type ScopeDescription, scopeTitle } from "./scope.ts";
+import { branchOf, flowsOf, focusOf, interfaceOf, modeOf, renderScope, type ScopeDescription, scopeTitle } from "./scope.ts";
 
 describe("branchOf", () => {
   it("reads the branch from the **Branch:** line", () => {
@@ -34,6 +34,7 @@ describe("interfaceOf", () => {
 describe("renderScope", () => {
   const scope: ScopeDescription = {
     branch: "release/2026-11-25",
+    mode: "verify",
     area: "Portal checkout",
     interface: "UI and API",
     flows: ["Guest checkout with card, single plan", "Checkout with coupon, then plan change"],
@@ -46,6 +47,7 @@ describe("renderScope", () => {
     expect(text).toBe(
       [
         "**Branch:** release/2026-11-25",
+        "**Mode:** verify fixes",
         "**Area:** Portal checkout",
         "**Interface:** UI and API",
         "",
@@ -61,6 +63,7 @@ describe("renderScope", () => {
       ].join("\n"),
     );
     expect(branchOf(text)).toBe("release/2026-11-25");
+    expect(modeOf(text)).toBe("verify");
   });
 
   it("leaves out what no other QA scope owns", () => {
@@ -74,11 +77,30 @@ describe("renderScope", () => {
 
 describe("flowsOf", () => {
   it("reads the numbered flows under **Flows**, as renderScope writes them", () => {
-    const text = renderScope({ branch: "main", area: "Quotes", interface: "UI", flows: ["Add a product (UI)", "Edit a charge (UI)"], releaseChanges: [], ownedElsewhere: [] });
+    const text = renderScope({ branch: "main", mode: "find", area: "Quotes", interface: "UI", flows: ["Add a product (UI)", "Edit a charge (UI)"], releaseChanges: [], ownedElsewhere: [] });
     expect(flowsOf(text)).toEqual(["Add a product (UI)", "Edit a charge (UI)"]);
   });
 
   it("is empty without the heading", () => {
     expect(flowsOf("Check the portal.\n1. Not a flow")).toEqual([]);
+  });
+});
+
+describe("modeOf", () => {
+  it("reads the **Mode:** line", () => {
+    expect(modeOf("**Branch:** release/1\n**Mode:** verify fixes")).toBe("verify");
+    expect(modeOf("**Branch:** main\n**Mode:** find bugs")).toBe("find");
+  });
+
+  it("finds bugs when the ticket doesn't say", () => {
+    expect(modeOf("**Branch:** main\nCheck the portal.")).toBe("find");
+  });
+});
+
+describe("focusOf", () => {
+  it("reads the focus line, and none when it's missing or says none", () => {
+    expect(focusOf("**Branch:** main\n\nFocus: billing, portal checkout")).toBe("billing, portal checkout");
+    expect(focusOf("**Branch:** main\n\nFocus: none")).toBeNull();
+    expect(focusOf("**Branch:** main")).toBeNull();
   });
 });
