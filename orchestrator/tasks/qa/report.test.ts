@@ -123,6 +123,13 @@ describe("renderCoverage", () => {
       defects: [{ identifier: "REC-9001", url: "https://linear/rec-9001", known: false }, { identifier: "REC-201", url: "https://linear/rec-201", known: true }],
       blockedFlows: [{ flow: "Pay via gateway", gap: "third-party APIs unreachable" }],
     });
+    expect(parseCoverage(text)?.walked).toEqual([
+      { flow: "Guest checkout, card", result: "passed", ticket: null },
+      { flow: "Coupon | plan change", result: "defect", ticket: "REC-9001" },
+      { flow: "Refund a paid invoice", result: "defect", ticket: "REC-201" },
+      { flow: "Pay via gateway", result: "blocked", ticket: null },
+      { flow: "Export", result: "not-reached", ticket: null },
+    ]);
     expect(text).toContain("+++ Suspects, not reproduced\n\n- **Proration rounds down**: Three plan changes; totals matched.\n- **Stale totals after a price adjustment**: Seen once in five tries. · [▶ double-refund.webm](https://up/double-refund.webm)\n\n+++");
   });
 });

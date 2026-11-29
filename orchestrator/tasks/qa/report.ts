@@ -225,11 +225,19 @@ export type Coverage = {
   /** The tickets of the defects the run hit, each once: new ones it filed, and known ones that reproduced. */
   defects: { identifier: string; url: string; known: boolean }[];
   blockedFlows: { flow: string; gap: string }[];
+  /** Every flow in the summary's order, with how it came out and, for a defect, its ticket. */
+  walked: WalkedFlow[];
   /** What the run left of the UI unwalked, in words, or null. */
   uiGap: string | null;
   /** The commits line, as written: `api \`abc1234\`, app \`def5678\``. */
   commits: string;
 };
+
+/** A flow as a coverage summary reports it. */
+export type WalkedFlow = { flow: string; result: Flow["result"]; ticket: string | null };
+
+/** A row's result cell's lead, back to the result it renders. */
+const RESULT_LEADS: [string, Flow["result"]][] = [["✅ ", "passed"], ["❌ ", "defect"], ["⛔ ", "blocked"], ["⏭ ", "not-reached"]];
 
 const HEAD_LINE = /^\*\*QA coverage\*\* of `([^`]+)`: (\d+) flows · (\d+) passed · \d+ new · \d+ known still reproduce · (\d+) blocked · (\d+) not reached$/m;
 /** The head before defects became tickets: its runs' QA-n comments aren't tickets, so only its known ones count. */
@@ -244,13 +252,16 @@ export function parseCoverage(text: string): Coverage | null {
   const [, branch, flows, passed, blocked, notReached] = head;
   const defects: Coverage["defects"] = [];
   const blockedFlows: Coverage["blockedFlows"] = [];
+  const walked: WalkedFlow[] = [];
   for (const [, name, result] of text.matchAll(ROW)) {
     const flow = name!.replaceAll("\\|", "|");
     const d = DEFECT_CELL.exec(result!);
+    const lead = RESULT_LEADS.find(([l]) => result!.startsWith(l));
+    if (lead) walked.push({ flow, result: lead[1], ticket: d?.[2] ?? null });
     if (d && !defects.some((x) => x.identifier === d[2])) defects.push({ identifier: d[2]!, url: d[3]!, known: d[1] === "Known" });
     if (result!.startsWith("⛔ Blocked: ")) blockedFlows.push({ flow, gap: result!.slice("⛔ Blocked: ".length).split(" · ")[0]! });
   }
   const commits = /^\*\*Commits tested:\*\* (.*)$/m.exec(text)?.[1] ?? "unknown";
   const gap = text.split("\n").find((l) => l.startsWith(UI_GAP))?.slice(UI_GAP.length) ?? null;
-  return { branch: branch!, flows: +flows!, passed: +passed!, blocked: +blocked!, notReached: +notReached!, defects, blockedFlows, uiGap: gap, commits };
+  return { branch: branch!, flows: +flows!, passed: +passed!, blocked: +blocked!, notReached: +notReached!, defects, blockedFlows, walked, uiGap: gap, commits };
 }

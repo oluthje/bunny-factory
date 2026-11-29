@@ -15,8 +15,8 @@ import { finish, passResult, type Outcome, type Prepared, type RunContext, type 
 import { BUG_LABEL, doneSince, KNOWN_DEFECTS, knownDefectsOf, renderKnownDefectsFile, renderKnownIndex } from "../qa/defects.ts";
 import { CHURN_DAYS, MAX_COMMITS, RELEASED, renderChurn, renderReleaseChanges, type RepoChanges } from "../qa/release.ts";
 import { branchOf, flowsOf, focusOf, modeOf, scopeTitle } from "../qa/scope.ts";
-import { countDefects, defectTickets, fingerprintOf, lastRunCoverage, missingTargets, renderVerdict, type ScopeState, VERDICT_TAG } from "./verdict.ts";
-import { type CoveredScope, PROPOSALS, promptVars, renderAlreadyCovered, renderMode, renderThread } from "./prompt.ts";
+import { countDefects, defectTickets, fingerprintOf, lastRunCoverage, lastRunCoverageAt, missingTargets, renderVerdict, type ScopeState, VERDICT_TAG } from "./verdict.ts";
+import { type CoveredScope, PROPOSALS, promptVars, renderAlreadyCovered, renderMode, renderThread, renderWalked, WALKED_DAYS, type WalkedScope } from "./prompt.ts";
 import { anyProposed, type Filed, filedByArea, needsHumanOf, oscarReplied, parseProposals, PROPOSALS_TAG, proposalsJsonSchema, proposalsRetryPrompt, renderProposals, scopeDescription, toFile } from "./proposals.ts";
 
 export const qaPlan: Task = {
@@ -111,6 +111,26 @@ async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunConte
     return out;
   });
 
+  // For find bugs, what earlier qa runs of this branch walked lately, flow by flow: the plan aims
+  // where they didn't reach. A QA scope still taken (in `covered`) or queued again isn't listed.
+  const walked: WalkedScope[] = await step.run("gather-walked", async () => {
+    if (mode === "verify") return [];
+    const since = new Date(Date.now() - WALKED_DAYS * 86_400_000).toISOString();
+    const taken = new Set(covered.map((c) => c.identifier));
+    const out: WalkedScope[] = [];
+    for (const plan of await ticketsWithLabel(QA_RELEASE_LABEL)) {
+      if (plan.id === ticket.id) continue;
+      for (const s of await subTickets(plan.id)) {
+        if (!isQaScope(s) || taken.has(s.identifier) || (branchOf(s.description) ?? "main") !== base) continue;
+        if (s.labels.includes(taskLabel("qa")) || s.labels.includes(IN_PROGRESS_LABEL)) continue;
+        const last = lastRunCoverageAt(await ticketThreads(s.id));
+        if (!last || last.at < since) continue;
+        out.push({ identifier: s.identifier, title: s.title, plan: plan.identifier, at: last.at, commits: last.coverage.commits, flows: last.coverage.walked });
+      }
+    }
+    return out;
+  });
+
   // The last proposals, Oscar's replies, and what's filed already.
   const { thread, replied } = await step.run("gather-thread", async () => {
     const comments = await ticketComments(ticket.id);
@@ -124,6 +144,7 @@ async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunConte
       mode: renderMode(mode, focus, changes),
       knownDefects: renderKnownIndex(known),
       alreadyCovered: renderAlreadyCovered(covered),
+      walked: renderWalked(mode, walked),
       runnerGaps,
     }),
     outputs: { proposals: PROPOSALS },

@@ -3,11 +3,11 @@ import type { RatedTicket } from "../../src/linear.ts";
 import { linearComment } from "../../src/logic.ts";
 import { flow, result, threaded } from "../qa/fixtures.ts";
 import { COVERAGE_TAG, type Coverage, renderCoverage } from "../qa/report.ts";
-import { type Counted, countDefects, defectTickets, fingerprintOf, lastRunCoverage, missingTargets, renderVerdict, type ScopeState, verdictOf } from "./verdict.ts";
+import { type Counted, countDefects, defectTickets, fingerprintOf, lastRunCoverage, lastRunCoverageAt, missingTargets, renderVerdict, type ScopeState, verdictOf } from "./verdict.ts";
 
 const counted = (over: Partial<Counted> = {}): Counted => ({ identifier: "REC-9001", url: "u1", title: "T", severity: "Medium", scopes: ["REC-201"], ...over });
 const rated = (identifier: string, over: Partial<RatedTicket> = {}): RatedTicket => ({ identifier, title: `Title of ${identifier}`, url: `u/${identifier}`, priority: 3, state: "open", duplicateOf: null, ...over });
-const coverage = (defects: Coverage["defects"]): Coverage => ({ branch: "production", flows: 3, passed: 1, blocked: 0, notReached: 0, defects, blockedFlows: [], uiGap: null, commits: "api `abcdef1`" });
+const coverage = (defects: Coverage["defects"]): Coverage => ({ branch: "production", flows: 3, passed: 1, blocked: 0, notReached: 0, defects, blockedFlows: [], walked: [], uiGap: null, commits: "api `abcdef1`" });
 const scope = (identifier: string, defects: string[], known = false): ScopeState => ({
   identifier,
   title: `QA: ${identifier}`,
@@ -86,6 +86,12 @@ describe("renderVerdict", () => {
   it("reads a QA scope's latest coverage back", () => {
     expect(lastRunCoverage([coverageComment()])).toMatchObject({ branch: "release/2026-11-25", flows: 2, passed: 1, blocked: 1, blockedFlows: [{ flow: "Pay via gateway", gap: "third-party APIs unreachable" }] });
     expect(lastRunCoverage([threaded("Oscar's note")])).toBeNull();
+  });
+
+  it("dates a QA scope's latest coverage by its comment", () => {
+    const c = { ...coverageComment(), createdAt: "2026-11-20T10:00:00Z" };
+    expect(lastRunCoverageAt([c])).toMatchObject({ at: "2026-11-20T10:00:00Z", coverage: { flows: 2, walked: [{ result: "passed" }, { flow: "Pay via gateway", result: "blocked" }] } });
+    expect(lastRunCoverageAt([threaded("Oscar's note")])).toBeNull();
   });
 
   it("posts the verdict, a row per QA scope, the Blockers and Highs with their titles, the commits, and what needs a human", () => {

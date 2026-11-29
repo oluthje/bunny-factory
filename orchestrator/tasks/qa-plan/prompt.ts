@@ -1,12 +1,15 @@
 // qa-plan's placeholders in prompt.md: where to write the proposals, how big a QA scope may be (from
 // tasks/qa/scope.ts, qa's contract), what prepare gathered (the release changes, the known defects'
-// index and where their file is, the runner gaps, the QA scopes other plans of the branch filed), and
+// index and where their file is, the runner gaps, the QA scopes other plans of the branch filed, and
+// for find bugs what earlier qa runs of the branch walked and how each flow came out), and
 // the ticket's thread so far: the last proposals, Oscar's replies to them and the QA scopes already
 // filed. Pure: no I/O, so it is unit-tested in prompt.test.ts.
 import { dated, type TicketComment } from "../../src/comments.ts";
 import { commentText } from "../../src/logic.ts";
 import { artifact } from "../../src/runner-paths.ts";
 import { KNOWN_DEFECTS } from "../qa/defects.ts";
+import { CHURN_DAYS } from "../qa/release.ts";
+import type { WalkedFlow } from "../qa/report.ts";
 import { FLOW_MINUTES, QA_TIME_LIMIT_MINUTES, SCOPE_BUDGET_MINUTES } from "../qa/scope.ts";
 import { MODE_WORDS, type QaMode } from "../qa/scope.ts";
 import { latestProposals } from "./proposals.ts";
@@ -37,7 +40,32 @@ export function renderAlreadyCovered(scopes: readonly CoveredScope[]): string {
     .join("\n");
 }
 
-export function promptVars(args: { thread: string; mode: string; knownDefects: string; alreadyCovered: string; runnerGaps: string }): Record<string, string> {
+/** How far back a finished qa run's flows still count as walked: the churn's window, so code that changed since shows in it. */
+export const WALKED_DAYS = CHURN_DAYS;
+
+/** A QA scope of the branch whose last qa run finished lately, with each flow's result. */
+export type WalkedScope = { identifier: string; title: string; plan: string; at: string; commits: string; flows: readonly WalkedFlow[] };
+
+const RESULT_WORDS: Record<WalkedFlow["result"], string> = { passed: "passed", defect: "hit", blocked: "blocked", "not-reached": "not reached" };
+
+/**
+ * What earlier qa runs of the branch walked, a line per flow with its result. Only find bugs reads
+ * it: verify fixes walks each fix whatever ran before.
+ */
+export function renderWalked(mode: QaMode, scopes: readonly WalkedScope[]): string {
+  if (mode === "verify") return "Not used: verify fixes walks each fix whatever ran before.";
+  if (!scopes.length) return `None: no qa run of this branch finished in the last ${WALKED_DAYS} days.`;
+  return scopes
+    .map((s) =>
+      [
+        `- ${s.identifier} ${s.title} (planned in ${s.plan}, walked ${s.at.slice(0, 10)} on ${s.commits})`,
+        ...s.flows.map((f, i) => `  ${i + 1}. ${RESULT_WORDS[f.result]}${f.ticket ? ` ${f.ticket}` : ""}: ${f.flow}`),
+      ].join("\n"),
+    )
+    .join("\n");
+}
+
+export function promptVars(args: { thread: string; mode: string; knownDefects: string; alreadyCovered: string; walked: string; runnerGaps: string }): Record<string, string> {
   return {
     proposalsPath: PROPOSALS,
     knownDefectsPath: KNOWN_DEFECTS,
@@ -46,6 +74,7 @@ export function promptVars(args: { thread: string; mode: string; knownDefects: s
     apiMinutes: String(FLOW_MINUTES.API),
     scopeBudget: String(SCOPE_BUDGET_MINUTES),
     maxUiFlows: String(Math.floor(SCOPE_BUDGET_MINUTES / FLOW_MINUTES.UI)),
+    walkedDays: String(WALKED_DAYS),
     ...args,
   };
 }
