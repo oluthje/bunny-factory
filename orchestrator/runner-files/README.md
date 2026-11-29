@@ -20,6 +20,7 @@ Everything else in `tasks/<task>/` is orchestrator code, and stays on the orches
 `settings.json` holds what Claude Code reads at startup, not what the agent should do (that's the prompt):
 - `DISABLE_AUTOUPDATER`: the snapshot pins Claude Code's version; a run doesn't update itself.
 - `BASH_DEFAULT_TIMEOUT_MS` (10 min) and `BASH_MAX_TIMEOUT_MS` (30 min): spec runs outlast the 2-minute default.
+- `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`: every sub-agent (forks too) and Bash command blocks the turn that started it. Parallel sub-agents still run side by side when spawned in one message. In `-p` mode a turn that ends while background work runs can end the session: the CLI stops that work 10 minutes after the last turn and exits, and the run's uncommitted work is lost.
 
 Permissions stay on the command line (`--dangerously-skip-permissions` in `src/functions/run-ticket.ts`), and the Playwright MCP server stays in `--mcp-config`, passed only to tasks with `browser: true`: Claude Code doesn't read MCP servers from `settings.json`.
 
