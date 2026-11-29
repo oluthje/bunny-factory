@@ -45,7 +45,7 @@ A possible defect, from the code hunt or a hunch, not yet reproduced. It becomes
 _Avoid_: lead, hunch, potential bug, possible defect
 
 **Walker**:
-A subagent of a `qa` run that walks one flow, or tries a few suspects, in a fresh context, captures the evidence and reports back. The run's main agent briefs walkers one at a time and writes the findings from their reports.
+A subagent of a `qa` run that walks a few flows sharing a screen, and the suspects there, in a fresh context, captures the evidence and reports back. The run's main agent briefs walkers one at a time and writes the findings from their reports.
 _Avoid_: tester, worker, runner (the runner is the machine)
 
 **Defect**:
