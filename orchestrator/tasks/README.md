@@ -322,14 +322,16 @@ qa/prompt.md                 the QA scope (the ticket's description), the mode s
 │                                   to walk an open known defect again; each flow UI or API, the UI flows first
 ├── 3. the code hunt                read-only subagents, in parallel, over the area's own code (find bugs) or
 │                                   the release changes (verify fixes): suspects only
-├── 4. walk every flow              one walker each, one at a time (one browser, one database), then the
-│                                   suspects, each briefed with a time to report by:
+├── 4. walk every flow              two to four flows to a walker, grouped by screen with their suspects,
+│                                   one walker at a time (one browser, one database), each briefed with a
+│                                   time to report by:
 │   └── qa/walk.md                  a walker's brief, uploaded to ~/run/walk.md: factory-stack, then
 │       ├── factory-stack           factory-capture; the notes earlier walkers left; UI in the browser, API
 │       └── factory-capture         as an external client; evidence for every result; each failure reproduced
-│                                   and counted, with its video from before step 1 to the Actual; a report
-│                                   in a fixed shape. Each walker starts with a fresh context, so no flow's
-│                                   clicks and screenshots weigh on the next, or on the main agent
+│                                   and counted, with its video from before step 1 to the Actual; a short
+│                                   report in a fixed shape, a line per flow. Each walker starts with a
+│                                   fresh context, so no group's clicks and screenshots weigh on the next,
+│                                   or on the main agent
 ├── 5–7. failures, known defects,   match known defects by behaviour (open: a comment; done: a regression; a
 │   suspects                        bundled ticket item by item), labels, runner gaps are blocked, written for
 │                                   a cold reader, severity; fixed or not reproduced, never on a runner gap;
