@@ -1,8 +1,9 @@
 // Defects as Linear holds them: each one a ticket labelled Bug, its severity the ticket's priority.
 // A qa run files each new defect as one, and matches what it finds against the known defects: every
 // open Bug ticket in the team, and those completed lately, which a match turns into a regression. The
-// known defects go to the runner as a file (too many for the prompt), with an index in the prompt.
-// qa-plan gets the same, and the QA verdict reads severities back through `severityOf`.
+// known defects go to the runner as a file (too many for the prompt). qa's prompt says only how many
+// there are: a run greps the file. qa-plan's carries an index, one line each, and the QA verdict
+// reads severities back through `severityOf`.
 // Pure: no I/O, so it is unit-tested in defects.test.ts.
 import type { BugTicket, Priority } from "../../src/linear.ts";
 import { RUN_DIR } from "../../src/runner-paths.ts";
@@ -13,7 +14,7 @@ export const BUG_LABEL = "Bug";
 /** How far back a completed Bug ticket is still a known defect: a match to one is a regression. */
 export const DONE_WINDOW_DAYS = 60;
 
-/** Where the known defects go on the runner: the prompt carries only their index. */
+/** Where the known defects go on the runner: the prompt carries only their count, or their index. */
 export const KNOWN_DEFECTS = `${RUN_DIR}/known-defects.md`;
 
 /** The most of a known defect's description the file carries: past it, the ticket's link says where the rest is. */
@@ -71,14 +72,23 @@ export function renderKnownDefectsFile(known: readonly KnownDefect[]): string {
     .join("\n\n")}\n`;
 }
 
-/** The index the prompt carries: one line per known defect, open ones first, then the done ones. */
+/** How many known defects there are, open and done: what qa's prompt says of them. */
+export function renderKnownCount(known: readonly KnownDefect[]): string {
+  if (!known.length) return "None.";
+  return `${known.filter((k) => !k.done).length} open, ${known.filter((k) => k.done).length} done in the last ${DONE_WINDOW_DAYS} days.`;
+}
+
+/**
+ * The index qa-plan's prompt carries: one line per known defect, open ones first, then the done ones.
+ * A qa run greps the file instead: the index alone is 30k tokens, read again on each of its hundreds of turns.
+ */
 export function renderKnownIndex(known: readonly KnownDefect[]): string {
   if (!known.length) return "None.";
   const line = (k: KnownDefect) => `- ${k.ref} · ${stateWord(k)} · ${k.title.replaceAll("\n", " ")}`;
   const open = known.filter((k) => !k.done);
   const done = known.filter((k) => k.done);
   return [
-    `${open.length} open, ${done.length} done in the last ${DONE_WINDOW_DAYS} days.`,
+    renderKnownCount(known),
     ...(open.length ? ["", "**Open**", ...open.map(line)] : []),
     ...(done.length ? ["", "**Done**", ...done.map(line)] : []),
   ].join("\n");

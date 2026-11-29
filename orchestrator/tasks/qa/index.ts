@@ -14,9 +14,9 @@ import { linearComment } from "../../src/logic.ts";
 import { skillSection } from "../../src/prompt.ts";
 import { finish, passResult, type Outcome, type Prepared, type RunContext, type Task } from "../../src/task.ts";
 import { labelRules, renderLabelRules } from "./bug-labels.ts";
-import { BUG_LABEL, doneSince, KNOWN_DEFECTS, knownDefectsOf, PRIORITY_OF, renderKnownDefectsFile, renderKnownIndex } from "./defects.ts";
+import { BUG_LABEL, doneSince, KNOWN_DEFECTS, knownDefectsOf, PRIORITY_OF, renderKnownCount, renderKnownDefectsFile } from "./defects.ts";
 import { type Asked, matchesOf, parseSameAs, sameAsJsonSchema, sameAsPrompt, sameAsRetryPrompt } from "./parallel.ts";
-import { FINDINGS, promptVars, renderMode } from "./prompt.ts";
+import { FINDINGS, LABEL_RULES, promptVars, renderMode } from "./prompt.ts";
 import { MAX_COMMITS, RELEASED, renderReleaseChanges, type RepoChanges } from "./release.ts";
 import { bugTitle, COVERAGE_TAG, type DefectLinks, noLongerReproduces, renderBugTicket, renderCoverage, reproducedComment, testedOn } from "./report.ts";
 import { isFiled, type KnownRefs, parseQaResult, type QaResult, qaResultJsonSchema, qaRetryPrompt } from "./result.ts";
@@ -24,7 +24,7 @@ import { branchOf, interfaceOf, modeOf, QA_TIME_LIMIT_MINUTES } from "./scope.ts
 
 export const qa: Task = {
   skills: ["factory-rules", "factory-stack", "factory-capture"],
-  docs: [],
+  docs: ["walk.md"], // read by each walker, at step 4
   browser: true,
   stack: true,
   branch: "none", // tests origin/<base>; nothing it commits is pushed
@@ -68,17 +68,20 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
   return {
     vars: promptVars({
       mode: renderMode(mode, renderReleaseChanges(base, releaseChanges)),
-      knownDefects: renderKnownIndex(known),
+      knownCount: renderKnownCount(known),
       labelRules: renderLabelRules(rules),
       runnerGaps,
     }),
     outputs: { findings: FINDINGS },
-    inputs: { [KNOWN_DEFECTS]: renderKnownDefectsFile(known) },
+    inputs: { [KNOWN_DEFECTS]: renderKnownDefectsFile(known), [LABEL_RULES]: renderLabelRules(rules) },
+    // Both passes answer from the findings alone, in a fresh session: resuming would load the run's
+    // whole context, hundreds of thousands of tokens, and write it to the cache again.
     pass: {
       schema: qaResultJsonSchema(),
       parse: (text, stderr) => parseQaResult(text, knownRefs, rules, stderr),
       retryPrompt: qaRetryPrompt,
       needs: FINDINGS,
+      fresh: [FINDINGS, LABEL_RULES],
     },
     followUp: {
       ask: async (structured) => {
@@ -89,7 +92,13 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
         if (!filedMeanwhile.length) return null;
         const filed = filedMeanwhile;
         const question = asked;
-        return { prompt: sameAsPrompt(question, filed), schema: sameAsJsonSchema(), parse: (text, stderr) => parseSameAs(text, question, filed, stderr), retryPrompt: sameAsRetryPrompt };
+        return {
+          prompt: sameAsPrompt(question, filed),
+          schema: sameAsJsonSchema(),
+          parse: (text, stderr) => parseSameAs(text, question, filed, stderr),
+          retryPrompt: sameAsRetryPrompt,
+          fresh: [FINDINGS],
+        };
       },
     },
 

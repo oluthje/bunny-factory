@@ -296,7 +296,7 @@ qa-plan/extract.md           not called by the agent: the factory resumes the se
 
 Starts from: the `oscar-factory:qa` label, on a QA scope `qa-plan` filed, or a ticket Oscar files by hand with a QA scope as its description: a `**Branch:**` line, a `**Mode:**` line (`find bugs` without one), the area, its flows, and what other QA scopes own.
 
-Ends with: findings and evidence, and no commits. The factory uploads the evidence the structured pass names. Before it files anything, when Bug tickets were created since the run started (other QA scopes run in parallel and can't see each other), a follow-up pass (`parallel.ts`, `Prepared.followUp`) asks the session once whether each new defect is one of them; a match is treated as a known defect. Then:
+Ends with: findings and evidence, and no commits. The factory uploads the evidence the structured pass names. Before it files anything, when Bug tickets were created since the run started (other QA scopes run in parallel and can't see each other), a follow-up pass (`parallel.ts`, `Prepared.followUp`) asks once, in a fresh session given the findings, whether each new defect is one of them; a match is treated as a known defect. Then:
 - **A new defect** is a Bug ticket (`report.ts` `renderBugTicket`): unassigned, its priority from its severity (Blocker is Urgent), labelled `Bug` plus the labels the structured pass chose from the team's label rules (`bug-labels.ts`: Area exactly one, Surface all that apply, and any ungrouped label whose description fits), and related to the QA scope. Its title is `<Area>: <what's wrong>`, and its description is written for a reader who comes to it cold: a plain summary, then Steps, Expected, Actual, its pictures, the evidence a file per line, and "Found by QA of `<branch>` in <QA scope> · severity · area"; Where, Reproduced and the agent's notes are folded.
 - **A match to a done Bug ticket** is a regression: a new ticket titled `Regression: …`, related to the done one, which stays done.
 - **A match to an open Bug ticket** is a comment on it, "Reproduced on" the branch and its commits, with the item when the ticket lists several, the run's severity and the fresh evidence, and the ticket is related to the QA scope.
@@ -306,46 +306,48 @@ Then the coverage summary, tagged `qa coverage`: a head counting new defects and
 
 Before any runner, the run's base is the ticket's `**Branch:**` line (`Task.base`; `main` without one), and `prepare` gathers:
 - the release changes, for verify fixes only: each repo's first-parent commits in `production..<branch>`, with their PRs and the tickets they name, up to 100 per repo (`release.ts`). None on `production` itself. Find bugs gets none: its code hunt reads the area's own code.
-- the known defects (`defects.ts`): every open Bug ticket in the team and every one completed in the last 60 days, page by page with no cap. Their descriptions go to the runner as `~/run/known-defects.md` (`Prepared.inputs`), each cut at 4000 characters; the prompt carries an index, one line each.
+- the known defects (`defects.ts`): every open Bug ticket in the team and every one completed in the last 60 days, page by page with no cap. Their descriptions go to the runner as `~/run/known-defects.md` (`Prepared.inputs`), each cut at 4000 characters; the prompt says only how many there are, and the run greps the file. The label rules go as `~/run/label-rules.md` too, for the structured pass.
 - the label rules, from the team's labels and their descriptions (`bug-labels.ts`), for the tickets it files.
 - the runner gaps, from `factory-stack`'s "Runner gaps" section, so the list lives in one place.
 
 It gets the stack and the browser, `branch: "none"` on its base, and 90 minutes.
 
 ```
-qa/prompt.md                 the QA scope (the ticket's description), the mode section (renderMode), the known defects'
-                             index (their descriptions in ~/run/known-defects.md), the label rules, the
-                             runner gaps
+qa/prompt.md                 the QA scope (the ticket's description), the mode section (renderMode), how many
+                             known defects there are (their descriptions in ~/run/known-defects.md), the
+                             label rules, the runner gaps. The main agent runs the QA scope; walkers walk it.
 ├── 1. factory-rules
-├── 2. factory-stack                the stack, login, and its Runner gaps
-│   factory-capture              how to take screenshots and videos, and check them
-├── 3. plan                         the QA scope's flows first, then any from the mode section and the code
-│                                   hunt; no flow just to walk an open known defect again; each flow UI or API,
-│                                   the UI flows walked first
-├── 4. the code hunt                read-only subagents, in parallel, over the area's own code (find bugs) or
-│                                   the release changes (verify fixes): suspects only;
-│                                   the browser, API and database stay with the main agent
-├── 5. walk every flow              UI in the browser; API as an external client (client credentials, bearer
-│                                   token, checked against schema.graphql and docs-developer); evidence for
-│                                   every result: a screenshot of every pass, and a screenshot or video of
-│                                   every defect or suspect a user can see; how to capture and check it
-├── 6–8. failures, known defects,   reproduce and count, match known defects by behaviour (open: a comment;
-│   suspects                        done: a regression; a bundled ticket item by item), labels, runner gaps
-│                                   are blocked, severity; fixed or not reproduced, never on a runner gap;
+├── 2. plan                         the QA scope's flows first, then any from the mode section; no flow just
+│                                   to walk an open known defect again; each flow UI or API, the UI flows first
+├── 3. the code hunt                read-only subagents, in parallel, over the area's own code (find bugs) or
+│                                   the release changes (verify fixes): suspects only
+├── 4. walk every flow              one walker each, one at a time (one browser, one database), then the
+│                                   suspects, each briefed with a time to report by:
+│   └── qa/walk.md                  a walker's brief, uploaded to ~/run/walk.md: factory-stack, then
+│       ├── factory-stack           factory-capture; the notes earlier walkers left; UI in the browser, API
+│       └── factory-capture         as an external client; evidence for every result; each failure reproduced
+│                                   and counted, with its video from before step 1 to the Actual; a report
+│                                   in a fixed shape. Each walker starts with a fresh context, so no flow's
+│                                   clicks and screenshots weigh on the next, or on the main agent
+├── 5–7. failures, known defects,   match known defects by behaviour (open: a comment; done: a regression; a
+│   suspects                        bundled ticket item by item), labels, runner gaps are blocked, written for
+│                                   a cold reader, severity; fixed or not reproduced, never on a runner gap;
 │                                   no evidence, no defect
-├── 9. the findings                 fixed headings: Coverage / Defects / Known defects checked again /
+├── 8. the findings                 fixed headings: Coverage / Defects / Known defects checked again /
 │                                   Suspects, not reproduced / Decisions (and Gaps)
-└── Finish line                     findings written, specs copied to the evidence and deleted, clean git status
+└── Finish line                     findings written, every evidence file there, clean git status
 
-qa/extract.md                not called by the agent: the factory resumes the session with it under
-                             `claude --json-schema` for `{ flows, defects, suspects }`, checked again with the
+qa/extract.md                not called by the agent: the factory starts a fresh session with it, the
+                             findings and the label rules (`Pass.fresh`: resuming would load the run's
+                             whole context again) under `claude --json-schema` for `{ flows, defects, suspects }`,
+                             checked again with the
                              same zod schema (`result.ts`), which also wants each flow's result and its fields
                              to agree, every known reference to be one the run was given, each known ticket
                              or item checked once, and each ticket it files to have labels that fit the
                              rules, retried up to 2 times. `report.ts` renders what is filed and posted.
 qa's follow-up               not a file: when Bug tickets were created since the run started, the factory
-                             resumes the session once more with them under `claude --json-schema` for
-                             `{ sameAs }` (`parallel.ts`), retried up to 2 times.
+                             asks once more, in a fresh session given the findings, under
+                             `claude --json-schema` for `{ sameAs }` (`parallel.ts`), retried up to 2 times.
 ```
 
 An `implement` run that creates gets Oscar's ticket comments, which refine the ticket, and the latest findings if there are any, as context, not the spec. Comments after the findings answer their open questions. An update's feedback skips them, as it skips every factory comment.

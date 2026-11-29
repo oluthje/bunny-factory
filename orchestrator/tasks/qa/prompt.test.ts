@@ -6,9 +6,9 @@ import { FINDINGS, promptVars, renderMode } from "./prompt.ts";
 
 describe("qa's prompt", () => {
   const runnerGaps = skillSection("factory-stack", "Runner gaps");
-  const prompt = renderPrompt("qa", promptVars({ mode: "RELEASE", knownDefects: "KNOWN", labelRules: "LABELS", runnerGaps }));
+  const prompt = renderPrompt("qa", promptVars({ mode: "RELEASE", knownCount: "KNOWN", labelRules: "LABELS", runnerGaps }));
 
-  it("fills every placeholder: the mode section, known defects and their file, label rules, runner gaps and findings path", () => {
+  it("fills every placeholder: the mode section, known defects' count and their file, label rules, runner gaps and findings path", () => {
     expect(prompt).toContain("RELEASE");
     expect(prompt).toContain("KNOWN");
     expect(prompt).toContain("LABELS");

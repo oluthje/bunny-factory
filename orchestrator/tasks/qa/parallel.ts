@@ -28,14 +28,14 @@ export const sameAsJsonSchema = (): string => toCliJsonSchema(sameAsSchema);
 /** A defect asked about: its position in `defects`, from 1. */
 export type Asked = { number: number; defect: Defect };
 
-/** The question: the tickets filed meanwhile, then each defect the run would file. */
+/** The question: the tickets filed meanwhile, then each defect the run would file. A fresh session gets the findings after it. */
 export function sameAsPrompt(asked: readonly Asked[], filed: readonly BugTicket[]): string {
   const tickets = filed.map((t) => `<ticket id="${t.identifier}" title="${t.title.replaceAll('"', "'")}">\n${t.description.trim() || "(no description)"}\n</ticket>`);
   const defects = asked.map(({ number, defect: d }) =>
     [`### ${number}. ${d.title}`, "", ...d.steps.map((s, i) => `${i + 1}. ${s}`), "", `**Expected:** ${d.expected}`, `**Actual:** ${d.actual}`].join("\n"),
   );
   return [
-    "While you ran, other runs filed these Bug tickets:",
+    "While a qa run walked its QA scope, other runs filed these Bug tickets:",
     "",
     tickets.join("\n\n"),
     "",
@@ -43,7 +43,7 @@ export function sameAsPrompt(asked: readonly Asked[], filed: readonly BugTicket[
     "",
     defects.join("\n\n"),
     "",
-    "Answer from what you have already read and written, with no tool calls.",
+    "The run's findings come after them. Answer from the tickets, the defects and the findings alone, with no tool calls.",
   ].join("\n");
 }
 
