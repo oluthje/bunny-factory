@@ -33,7 +33,7 @@ import {
   startBackground,
   upload,
 } from "../sandbox.ts";
-import { STRUCTURED_RETRIES } from "../structured.ts";
+import { passCommand, STRUCTURED_RETRIES } from "../structured.ts";
 import { skillsFor, TASKS, type TaskName } from "../tasks.ts";
 import { finish, requeue, type Pass } from "../task.ts";
 import { finished } from "../transitions.ts";
@@ -338,13 +338,13 @@ export const runTicket = inngest.createFunction(
       }
       await step.run("record-claude", () => updateRun(runId, { claudeExitCode: claudeExit }));
 
-      // 6b. The structured-output pass: resume the session with no tools and ask for JSON the CLI
-      // checks against the schema. The orchestrator checks it again with the same zod schema; on
-      // failure it resumes again with the error, up to STRUCTURED_RETRIES times. The orchestrator,
+      // 6b. The structured-output pass: resume the session (or start a fresh one, `Pass.fresh`) with
+      // no tools and ask for JSON the CLI checks against the schema. The orchestrator checks it again
+      // with the same zod schema; on failure it asks again with the error, up to STRUCTURED_RETRIES times. The orchestrator,
       // not the agent, posts the result. Returns the last error, or null when the output is good.
       // `name` prefixes its step ids and files: `extract` for the pass, `follow-up` for its follow-up.
       const structuredPass = async (
-        { parse, retryPrompt }: Pass,
+        { parse, retryPrompt, fresh }: Pass,
         files: { name: string; prompt: string; schema: string; out: string },
       ): Promise<string | null> => {
         const { name } = files;
@@ -354,16 +354,20 @@ export const runTicket = inngest.createFunction(
           const started = await step.run(`start-${name}-${attempt}`, async () => {
             const sb = await getSandbox(id);
             if (attempt > 0) await upload(sb, Buffer.from(retryPrompt(lastError!)), promptFile);
-            // Resuming keeps the session id, so every attempt continues the run's own session.
+            // Without `fresh`, every attempt resumes the run's own session; with it, every attempt starts anew.
             return startBackground(
               sb,
               `${name}-${attempt}`,
-              `cd ~/bunny
-               sid=$(grep -m1 -o '"session_id":"[^"]*"' ${ARTIFACTS}/claude.jsonl | cut -d'"' -f4)
-               [ -n "$sid" ] || { echo "no session id in claude.jsonl" > ${ARTIFACTS}/${name}-${attempt}.stderr; exit 1; }
-               claude -p --resume "$sid" --tools "" --output-format json \\
-                 --json-schema "$(cat ${files.schema})" \\
-                 < ${promptFile} > ${files.out} 2> ${ARTIFACTS}/${name}-${attempt}.stderr`,
+              passCommand({
+                prompt: promptFile,
+                firstPrompt: files.prompt,
+                retry: attempt > 0,
+                fresh: fresh ?? null,
+                schema: files.schema,
+                out: files.out,
+                stderr: `${ARTIFACTS}/${name}-${attempt}.stderr`,
+                transcript: `${ARTIFACTS}/claude.jsonl`,
+              }),
             );
           });
           let exit: number | null = null;
@@ -376,7 +380,7 @@ export const runTicket = inngest.createFunction(
           if (exit === null) {
             // A pass that ran out of time would likely do so again: stop, and go on without its output.
             await step.run(`stop-${name}-${attempt}`, async () =>
-              sh(await getSandbox(id), "sudo pkill -f '[c]laude -p --resume' || true"),
+              sh(await getSandbox(id), "sudo pkill -f '[c]laude -p .*--json-schema' || true"),
             );
             return `The pass timed out after ${PASS_TIMEOUT_SECONDS / 60} minutes.`;
           }
@@ -402,8 +406,8 @@ export const runTicket = inngest.createFunction(
           )));
       const passError = runPass ? await structuredPass(pass, { name: "extract", prompt: `${RUN_DIR}/extract.md`, schema: PASS_SCHEMA, out: PASS_OUT }) : null;
 
-      // 6c. The follow-up pass, when the task asks one from the pass's output: the same session,
-      // asked once more before the runner is gone.
+      // 6c. The follow-up pass, when the task asks one from the pass's output: the same session (or
+      // a fresh one, as the follow-up's `fresh` says), asked once more before the runner is gone.
       let followUp: { structured: string; passError: string | null } | null = null;
       if (runPass && passError === null && prepared.followUp) {
         const output = await step.run("read-pass-output", () => readRunnerFile(id, PASS_OUT));

@@ -1,6 +1,8 @@
-// Structured output from a resumed Claude Code session (`claude -p --resume … --json-schema`).
-// Pure: no I/O. Used by the review's extraction pass and implement's reply pass.
+// Structured output from a Claude Code session (`claude -p … --json-schema`): the run's own,
+// resumed, or a fresh one given the files it answers from. Pure: no I/O. Used by every task's
+// structured pass and its follow-up (functions/run-ticket.ts).
 import { z } from "zod/v4";
+import { shQuote } from "./logic.ts";
 
 /**
  * The JSON Schema handed to `claude --json-schema`: the zod schema is the one place the shape lives.
@@ -54,4 +56,36 @@ export function structuredRetryPrompt(error: string, ask: string): string {
     "",
     `${ask} Answer from what you have already read, with no tool calls.`,
   ].join("\n");
+}
+
+/**
+ * The shell for one attempt of a structured pass, run in `~/bunny`. `prompt` is the pass's question,
+ * or on a retry the retry prompt. Without `fresh`, it resumes the run's session (its id read from
+ * `transcript`). With `fresh`, it starts a new session given the pass's own prompt, then each file
+ * in a `<file path="…">` block, then the retry prompt on a retry: the run's context is never
+ * loaded, so it is never written to the cache again.
+ */
+export function passCommand(a: {
+  prompt: string;
+  /** The pass's first prompt: a fresh retry asks it again, with the files, before the retry prompt. */
+  firstPrompt: string;
+  retry: boolean;
+  fresh: readonly string[] | null;
+  schema: string;
+  out: string;
+  stderr: string;
+  transcript: string;
+}): string {
+  const claude = `claude -p --tools "" --output-format json --json-schema "$(cat ${shQuote(a.schema)})"`;
+  const sink = `> ${shQuote(a.out)} 2> ${shQuote(a.stderr)}`;
+  if (a.fresh) {
+    const files = a.fresh.map((f) => `printf '\\n\\n<file path="%s">\\n' ${shQuote(f)}; cat ${shQuote(f)}; printf '\\n</file>\\n'`);
+    const retry = a.retry ? [`printf '\\n\\n'`, `cat ${shQuote(a.prompt)}`] : [];
+    return `cd ~/bunny
+{ cat ${shQuote(a.firstPrompt)}; ${[...files, ...retry].join("; ")}; } | ${claude} ${sink}`;
+  }
+  return `cd ~/bunny
+sid=$(grep -m1 -o '"session_id":"[^"]*"' ${shQuote(a.transcript)} | cut -d'"' -f4)
+[ -n "$sid" ] || { echo "no session id in ${a.transcript}" > ${shQuote(a.stderr)}; exit 1; }
+${claude.replace("claude -p", 'claude -p --resume "$sid"')} < ${shQuote(a.prompt)} ${sink}`;
 }
