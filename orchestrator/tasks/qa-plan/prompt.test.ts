@@ -3,12 +3,12 @@ import { linearComment } from "../../src/logic.ts";
 import { oscar, renderPrompt } from "../../test/fixtures.ts";
 import { PROPOSALS_TAG } from "./proposals.ts";
 import { KNOWN_DEFECTS } from "../qa/defects.ts";
-import { PROPOSALS, promptVars, renderAlreadyCovered, renderMode, renderThread } from "./prompt.ts";
+import { PROPOSALS, promptVars, renderAlreadyCovered, renderMode, renderThread, renderWalked } from "./prompt.ts";
 
 describe("qa-plan's prompt", () => {
   it("fills every placeholder", () => {
-    const prompt = renderPrompt("qa-plan", promptVars({ thread: "THREAD", mode: "RELEASE", knownDefects: "KNOWN", alreadyCovered: "COVERED", runnerGaps: "GAPS" }));
-    for (const s of ["THREAD", "RELEASE", "KNOWN", "COVERED", "GAPS", KNOWN_DEFECTS, `Proposals path: \`${PROPOSALS}\``]) expect(prompt).toContain(s);
+    const prompt = renderPrompt("qa-plan", promptVars({ thread: "THREAD", mode: "RELEASE", knownDefects: "KNOWN", alreadyCovered: "COVERED", walked: "WALKED", runnerGaps: "GAPS" }));
+    for (const s of ["THREAD", "RELEASE", "KNOWN", "COVERED", "WALKED", "GAPS", KNOWN_DEFECTS, `Proposals path: \`${PROPOSALS}\``]) expect(prompt).toContain(s);
     expect(prompt).toContain("A `qa` run has 90 minutes. Count 8 minutes for a `(UI)` flow and 4 for an `(API)` one: a QA scope's flows add up to at most 64, about 8 UI flows.");
     expect(prompt).not.toMatch(/\{\{\w+\}\}/);
   });
@@ -18,6 +18,33 @@ describe("qa-plan's prompt", () => {
       "- REC-8913 QA: Quote builder (planned in REC-8910)\n  1. Add a product (UI)\n  2. Edit a charge (UI)",
     );
     expect(renderAlreadyCovered([])).toMatch(/^None/);
+  });
+
+  it("lists what earlier qa runs walked, each flow with its result, for find bugs only", () => {
+    const scope = {
+      identifier: "REC-8920",
+      title: "QA: Invoices",
+      plan: "REC-8900",
+      at: "2026-11-20T10:00:00Z",
+      commits: "api `abc1234`",
+      flows: [
+        { flow: "Void an invoice (UI)", result: "passed" as const, ticket: null },
+        { flow: "Credit a paid invoice (UI)", result: "defect" as const, ticket: "REC-9001" },
+        { flow: "Pay via gateway (UI)", result: "blocked" as const, ticket: null },
+        { flow: "Export invoices (API)", result: "not-reached" as const, ticket: null },
+      ],
+    };
+    expect(renderWalked("find", [scope])).toBe(
+      [
+        "- REC-8920 QA: Invoices (planned in REC-8900, walked 2026-11-20 on api `abc1234`)",
+        "  1. passed: Void an invoice (UI)",
+        "  2. hit REC-9001: Credit a paid invoice (UI)",
+        "  3. blocked: Pay via gateway (UI)",
+        "  4. not reached: Export invoices (API)",
+      ].join("\n"),
+    );
+    expect(renderWalked("find", [])).toMatch(/^None: no qa run of this branch finished in the last 30 days/);
+    expect(renderWalked("verify", [scope])).toMatch(/^Not used/);
   });
 
   it("tells a first run to accept nothing", () => {

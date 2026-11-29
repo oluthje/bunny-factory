@@ -24,6 +24,17 @@ The open QA scopes other plans of this branch filed, with their flows. Their gro
 
 {{alreadyCovered}}
 
+## Already walked
+
+Find bugs only. The QA scopes of this branch whose last `qa` run finished in the last {{walkedDays}} days, each flow with how it came out. Aim where they didn't reach:
+
+- **passed**: walked clean. Don't propose it again as it was; aim at what it left untested (other inputs, dates, currencies, orders of steps), or at it again only where commits since its walk (`git log --since`) touched its code.
+- **hit**: its defect is a known defect now, and the rule for those applies.
+- **not reached**: never walked. Open ground: propose it, first in its area.
+- **blocked**: still behind its runner gap. Leave it out.
+
+{{walked}}
+
 ## Runner gaps
 
 What production does that the runner can't. A flow that sits entirely behind one is not proposed: it goes under **Needs a human**.

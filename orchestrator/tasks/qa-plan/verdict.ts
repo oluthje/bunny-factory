@@ -28,8 +28,14 @@ export type ScopeState = { identifier: string; title: string; url: string; finis
  * coverage, so a later run that failed hides an earlier coverage.
  */
 export function lastRunCoverage(comments: readonly ThreadedComment[]): Coverage | null {
+  return lastRunCoverageAt(comments)?.coverage ?? null;
+}
+
+/** `lastRunCoverage`, with when it was posted. */
+export function lastRunCoverageAt(comments: readonly ThreadedComment[]): { coverage: Coverage; at: string } | null {
   const report = comments.filter((c) => c.parentId === null && isRunReport(c.body)).at(-1);
-  return report && hasCommentTag(report.body, COVERAGE_TAG) ? parseCoverage(commentText(report.body)) : null;
+  const coverage = report && hasCommentTag(report.body, COVERAGE_TAG) ? parseCoverage(commentText(report.body)) : null;
+  return coverage ? { coverage, at: report!.createdAt } : null;
 }
 
 /**
