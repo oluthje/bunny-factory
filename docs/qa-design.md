@@ -88,24 +88,34 @@ The runner never holds the Linear key: the run writes its evidence files and a f
 
 - **Priority from severity:** Blocker → Urgent, High → High, Medium → Medium, Low → Low. Severity *is* the priority from then on: Oscar regrades a defect by changing it.
 - **Labels:** `Bug`, plus the labels the structured pass chose from the team's label rules, read from Linear's label and label-group descriptions as the `linear-labels` skill reads them: Area exactly one, Surface (UI, API, Portal) all that apply, and any ungrouped label whose description fits. The orchestrator checks the choice against the rules.
-- **The description**, as in [REC-8999](https://linear.app/bunnyinc/issue/REC-8999):
+- **The title:** `<Area>: <what's wrong>`, under 80 characters, in the screen's words: one wrong result, no code names unless the defect shows only in the API.
+- **The description**, written for a reader who comes to it cold:
 
 ```markdown
-Found by QA of `production` in [REC-8927](…) · High · Invoices › Refunds
+A double click on Refund refunds the invoice twice, so the customer gets back double what they paid.
 
 **Steps**
 
-1. Log in as the seeded admin, open invoice INV-0012 (paid)
-2. Click Refund, confirm; click Refund again before the modal closes
+1. Given: a paid invoice
+2. Open the invoice, click Refund, confirm; click Refund again before the modal closes
 
-**Expected:** one credit note, second click ignored
-**Actual:** two credit notes for the full amount
+**Expected:** one credit note; the second click does nothing.
 
-**Evidence:** double-refund.mp4 · refund_twice_spec.rb (fails: expected 1, got 2)
-**Where:** api/app/services/refund_invoice.rb:41, app/src/invoices/RefundModal.tsx:88
-**Reproduced:** 3/3
+**Actual:** two credit notes, each for the full amount.
+
+(the pictures)
+
+**Evidence**
+
+- ▶ double-refund.mp4
+- refund_twice_spec.rb (fails: expected 1, got 2)
+
+Found by QA of `production` in [REC-8927](…) · High · Invoices › Refunds
 
 +++ Agent notes
+
+**Where:** api/app/services/refund_invoice.rb:41, app/src/invoices/RefundModal.tsx:88
+**Reproduced:** 3/3
 
 spec output, console errors, network log excerpt
 

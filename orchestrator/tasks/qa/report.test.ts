@@ -11,10 +11,10 @@ const uploads = {
 const scope = { identifier: "REC-8927", url: "https://linear/rec-8927" };
 
 describe("renderBugTicket", () => {
-  it("writes a defect's ticket in the shape REC-8999 fixes", () => {
+  it("opens with the summary and folds where and how often into the agent notes", () => {
     expect(renderBugTicket({ defect: defect({ agentNotes: "1 example, 1 failure" }), branch: "production", scope, uploads, regressionOf: null })).toBe(
       [
-        "Found by QA of `production` in [REC-8927](https://linear/rec-8927) · High · Invoices › Refunds",
+        "A double click on Refund refunds the invoice twice, so the customer gets back double what they paid.",
         "",
         "**Steps**",
         "",
@@ -22,13 +22,20 @@ describe("renderBugTicket", () => {
         "2. Click Refund, confirm; click Refund again before the modal closes",
         "",
         "**Expected:** one credit note, second click ignored",
+        "",
         "**Actual:** two credit notes for the full amount",
         "",
-        "**Evidence:** [▶ double-refund.webm](https://up/double-refund.webm) · [refund_twice_spec.rb](https://up/spec.rb) (fails: expected 1, got 2)",
-        "**Where:** `api/app/services/refund_invoice.rb:41`",
-        "**Reproduced:** 3/3",
+        "**Evidence**",
+        "",
+        "- [▶ double-refund.webm](https://up/double-refund.webm)",
+        "- [refund_twice_spec.rb](https://up/spec.rb) (fails: expected 1, got 2)",
+        "",
+        "Found by QA of `production` in [REC-8927](https://linear/rec-8927) · High · Invoices › Refunds",
         "",
         "+++ Agent notes",
+        "",
+        "**Where:** `api/app/services/refund_invoice.rb:41`",
+        "**Reproduced:** 3/3",
         "",
         "1 example, 1 failure",
         "",
@@ -37,17 +44,21 @@ describe("renderBugTicket", () => {
     );
   });
 
-  it("says when an evidence file never reached the orchestrator", () => {
-    expect(renderBugTicket({ defect: defect({ evidence: [{ file: "gone.png", note: "" }] }), branch: "main", scope, uploads: {}, regressionOf: null })).toContain("**Evidence:** `gone.png` (missing)");
+  it("shows the pictures after Actual, and says when an evidence file never reached the orchestrator", () => {
+    const text = renderBugTicket({ defect: defect({ evidence: [{ file: "checkout.png", note: "" }, { file: "gone.png", note: "" }] }), branch: "main", scope, uploads, regressionOf: null });
+    expect(text).toContain("**Actual:** two credit notes for the full amount\n\n![checkout.png](https://up/checkout.png)\n\n**Evidence**");
+    expect(text).toContain("- `gone.png` (missing)");
   });
 
-  it("names the done ticket a regression brings back, in its title and first line", () => {
+  it("names the done ticket a regression brings back, in its title and under its summary", () => {
     const done = { ref: "REC-8559", ticketId: "id", url: "https://linear/rec-8559", title: "Old", done: true, text: "" };
     expect(bugTitle(defect(), done)).toBe("Regression: Refunding a paid invoice twice creates two credit notes");
     expect(bugTitle(defect(), null)).toBe("Refunding a paid invoice twice creates two credit notes");
-    expect(renderBugTicket({ defect: defect(), branch: "main", scope, uploads, regressionOf: done }).split("\n", 1)[0]).toBe(
-      "Found by QA of `main` in [REC-8927](https://linear/rec-8927) · High · Invoices › Refunds · Regression of [REC-8559](https://linear/rec-8559)",
-    );
+    expect(renderBugTicket({ defect: defect(), branch: "main", scope, uploads, regressionOf: done }).split("\n").slice(0, 3)).toEqual([
+      "A double click on Refund refunds the invoice twice, so the customer gets back double what they paid.",
+      "",
+      "Regression of [REC-8559](https://linear/rec-8559).",
+    ]);
   });
 });
 

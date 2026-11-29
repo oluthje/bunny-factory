@@ -76,6 +76,12 @@ What production does that the runner can't. A flow stopped by one is **blocked**
    - A runner gap is never a defect: the flow is blocked.
    - A contract mismatch (the developer docs say one thing, the API does another) is a defect; say which side looks wrong.
    - Find where it is in the code, when you can: `repo/path:line`.
+   - **Write it for someone who reads the ticket cold.** The factory files these fields as the Bug ticket, and Oscar decides from it in a minute:
+     - **Title:** `<Area>: <what's wrong>`, under 80 characters, in the words the screen uses, such as `Quote builder: a rejected coupon still says "Coupon added successfully"`. No mutation, function, class or column names unless the defect shows only in the API; then name the call.
+     - **Summary:** one to three plain sentences: what goes wrong, and what it costs the user (wrong money, lost work, a misleading message).
+     - **One defect, one wrong result.** A second wrong result is a second defect, even in the same flow. An "and" or a ";" in the title is a sign of two.
+     - **Steps** in the app's words: the screens, buttons and fields as they're labelled. Data you seeded is one first step, `Given: …`, saying what exists, not how you made it. API calls are steps only in an API defect.
+     - **Expected** and **Actual**: a sentence or two each. Other tries' numbers, control cases, side observations and the cause go in the agent notes.
    - Give it a severity. It becomes the ticket's priority (a Blocker is Urgent), and Oscar regrades by changing that:
 
      | Severity | Meaning |
@@ -99,7 +105,9 @@ What production does that the runner can't. A flow stopped by one is **blocked**
 
 ## Defects
 
-### <n>. <title>
+### <n>. <Area>: <what's wrong>
+
+<Summary: one to three plain sentences>
 
 **Severity:** Blocker | High | Medium | Low · **Area:** <Area › Part> · **Known as:** <REC-…, or none> · **Item:** <which item of the known ticket, or none>
 **Labels:** <from the label rules; none for a match to an open known defect>
