@@ -44,6 +44,10 @@ _Avoid_: test case, scenario, journey, path, use case
 A possible defect, from the code hunt or a hunch, not yet reproduced. It becomes a defect only with evidence.
 _Avoid_: lead, hunch, potential bug, possible defect
 
+**Walker**:
+A subagent of a `qa` run that walks one flow, or tries a few suspects, in a fresh context, captures the evidence and reports back. The run's main agent briefs walkers one at a time and writes the findings from their reports.
+_Avoid_: tester, worker, runner (the runner is the machine)
+
 **Defect**:
 A reproduced failure of a flow, or a place where the UI or API breaks its documented contract, with evidence and a severity. A `qa` run files each new one as a Linear ticket labelled Bug, whose priority is its severity; a **known defect** is any open Bug ticket, or one done lately, which a match turns into a regression.
 _Avoid_: bug, issue, finding, problem (Bug is fine as the name of the Linear label)

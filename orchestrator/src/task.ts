@@ -108,9 +108,9 @@ export type RunContext = {
 export type Parsed = { ok: true } | { ok: false; error: string };
 
 /**
- * A structured-output pass: after the run, the factory resumes its session with the task's
- * extract.md under `claude --json-schema`, checks the JSON with `parse` and retries with
- * `retryPrompt`. The orchestrator, not the agent, acts on the result.
+ * A structured-output pass: after the run, the factory resumes its session (or starts a fresh one,
+ * see `fresh`) with the task's extract.md under `claude --json-schema`, checks the JSON with `parse`
+ * and retries with `retryPrompt`. The orchestrator, not the agent, acts on the result.
  */
 export type Pass = {
   schema: string;
@@ -118,6 +118,12 @@ export type Pass = {
   retryPrompt: (error: string) => string;
   /** The pass runs only when the agent wrote this file: with nothing to read, there is nothing to extract. */
   needs?: string;
+  /**
+   * Files on the runner the pass answers from alone. With them, it runs in a new session given its
+   * prompt and these files, instead of resuming the run's: resuming writes the run's whole context
+   * to the cache again, hundreds of thousands of tokens on a long run.
+   */
+  fresh?: readonly string[];
 };
 
 /**

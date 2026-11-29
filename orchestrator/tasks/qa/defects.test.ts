@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { doneSince, knownDefectsOf, MAX_DESCRIPTION_CHARS, PRIORITY_OF, renderKnownDefectsFile, renderKnownIndex, SEVERITIES, severityOf } from "./defects.ts";
+import { doneSince, knownDefectsOf, MAX_DESCRIPTION_CHARS, PRIORITY_OF, renderKnownCount, renderKnownDefectsFile, renderKnownIndex, SEVERITIES, severityOf } from "./defects.ts";
 import { bug } from "./fixtures.ts";
 
 describe("severity and priority", () => {
@@ -30,7 +30,12 @@ describe("doneSince", () => {
 describe("the known defects for the runner", () => {
   const known = knownDefectsOf([bug({ identifier: "REC-78", title: 'Says "done"', state: "done" }), bug({ description: "x".repeat(MAX_DESCRIPTION_CHARS + 10) })]);
 
-  it("indexes them in the prompt, open ones first", () => {
+  it("counts them for qa's prompt, which carries no index", () => {
+    expect(renderKnownCount(known)).toBe("1 open, 1 done in the last 60 days.");
+    expect(renderKnownCount([])).toBe("None.");
+  });
+
+  it("indexes them in qa-plan's prompt, open ones first", () => {
     expect(renderKnownIndex(known)).toBe(
       ["1 open, 1 done in the last 60 days.", "", "**Open**", "- REC-77 · open · Refund button double-submits", "", "**Done**", '- REC-78 · done · Says "done"'].join("\n"),
     );

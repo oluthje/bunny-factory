@@ -1,14 +1,17 @@
 // qa's placeholders in prompt.md: where to write the findings and where the known defects are, and
-// what prepare gathered: the release changes, the known defects' index, the label rules for the
-// tickets it files, and the runner gaps. Pure: no I/O, so it is unit-tested in prompt.test.ts.
-import { artifact } from "../../src/runner-paths.ts";
+// what prepare gathered: the release changes, how many known defects there are, the label rules for
+// the tickets it files, and the runner gaps. Pure: no I/O, so it is unit-tested in prompt.test.ts.
+import { artifact, RUN_DIR } from "../../src/runner-paths.ts";
 import { KNOWN_DEFECTS } from "./defects.ts";
 import { MODE_WORDS, type QaMode } from "./scope.ts";
 
 /** Where the agent writes its findings: the run's own record, and what the structured pass reads. */
 export const FINDINGS = artifact("qa-findings.md");
 
-export function promptVars(args: { mode: string; knownDefects: string; labelRules: string; runnerGaps: string }): Record<string, string> {
+/** The label rules as a file too: the structured pass runs in a fresh session, which reads only files. */
+export const LABEL_RULES = `${RUN_DIR}/label-rules.md`;
+
+export function promptVars(args: { mode: string; knownCount: string; labelRules: string; runnerGaps: string }): Record<string, string> {
   return { findingsPath: FINDINGS, knownDefectsPath: KNOWN_DEFECTS, ...args };
 }
 
