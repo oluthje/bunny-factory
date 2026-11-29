@@ -20,6 +20,7 @@ export const flow = (over: Partial<Flow> = {}): Flow => ({
 
 export const defect = (over: Partial<Defect> = {}): Defect => ({
   title: "Refunding a paid invoice twice creates two credit notes",
+  summary: "A double click on Refund refunds the invoice twice, so the customer gets back double what they paid.",
   severity: "High",
   area: "Invoices › Refunds",
   steps: ["Log in as the seeded admin, open invoice INV-0012 (paid)", "Click Refund, confirm; click Refund again before the modal closes"],

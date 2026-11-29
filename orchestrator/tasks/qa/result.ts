@@ -21,12 +21,19 @@ const evidenceSchema = z
   .describe("The evidence files, as saved in the evidence directory.");
 
 const defectSchema = z.strictObject({
-  title: z.string().min(1).describe("One sentence: what goes wrong, as the user or API client sees it."),
+  title: z
+    .string()
+    .min(1)
+    .describe("`<Area>: <what's wrong>`, under 80 characters, in the screen's words, such as `Quote builder: a rejected coupon still says \"Coupon added successfully\"`. One wrong result. No mutation, function or class names unless the defect shows only in the API."),
+  summary: z.string().min(1).describe("One to three plain sentences: what goes wrong, and what it costs the user. The ticket opens with it."),
   severity: z.enum(SEVERITIES).describe("Blocker: data loss, wrong money, a core flow broken, a security hole. High: ship only with a fix or a waiver. Medium: real, with a workaround. Low: cosmetic or rare."),
   area: z.string().min(1).describe("Where it is, as `Area › Part`, such as `Invoices › Refunds`."),
-  steps: z.array(z.string().min(1)).min(1).describe("The steps that reproduce it, from a fresh start, one per item."),
-  expected: z.string().min(1),
-  actual: z.string().min(1),
+  steps: z
+    .array(z.string().min(1))
+    .min(1)
+    .describe("The steps that reproduce it, from a fresh start, one per item, in the app's words: screens, buttons and fields as labelled. Seeded data is one first step, `Given: …`. API calls only in an API defect."),
+  expected: z.string().min(1).describe("A sentence or two."),
+  actual: z.string().min(1).describe("A sentence or two: the wrong result. Other tries, control cases and the cause go in `agentNotes`."),
   evidence: evidenceSchema,
   where: z.array(z.string()).describe("The code it points at, as `repo/path:line`. Empty when you didn't find it."),
   reproduced: z.string().regex(/^\d+\/\d+$/).describe("How many of your tries reproduced it, as `3/3`."),

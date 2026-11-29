@@ -35,6 +35,9 @@ function links(evidence: Evidence, uploads: Uploads): string {
     .join(" · ");
 }
 
+/** The evidence as a list, a file per line: a ticket's readers scan it, where a comment keeps it to one line. */
+const evidenceList = (evidence: Evidence, uploads: Uploads): string[] => evidence.map((e) => `- ${links([e], uploads)}`);
+
 /** The evidence's images, shown inline. */
 function images(evidence: Evidence, uploads: Uploads): string[] {
   return evidence.flatMap(({ file }) => {
@@ -55,30 +58,35 @@ export const REPRODUCED = "Reproduced on";
 export const NO_LONGER_REPRODUCES = "No longer reproduces on";
 
 /**
- * A new defect's ticket description: where it was found, its severity and area, then Steps,
- * Expected, Actual, Evidence, Where and Reproduced, its pictures, and its agent notes folded. A
- * regression names the done ticket it brings back.
+ * A new defect's ticket description, for a reader who comes to it cold: the summary, a regression's
+ * done ticket, Steps, Expected and Actual, its pictures, the evidence one per line, then where it was
+ * found. Where in the code and how often it reproduced are for whoever fixes it, so they go in the
+ * folded agent notes.
  */
 export function renderBugTicket(args: { defect: Defect; branch: string; scope: ScopeRef; uploads: Uploads; regressionOf: KnownDefect | null }): string {
   const { defect: d, branch, scope, uploads, regressionOf } = args;
-  const found = [`Found by QA of \`${branch}\` in [${scope.identifier}](${scope.url})`, d.severity, d.area, ...(regressionOf ? [`Regression of [${regressionOf.ref}](${regressionOf.url})`] : [])];
   const lines = [
-    found.join(" · "),
+    d.summary.trim(),
+    ...(regressionOf ? ["", `Regression of [${regressionOf.ref}](${regressionOf.url}).`] : []),
     "",
     "**Steps**",
     "",
     ...d.steps.map((s, i) => `${i + 1}. ${s}`),
     "",
     `**Expected:** ${d.expected}`,
-    `**Actual:** ${d.actual}`,
     "",
-    `**Evidence:** ${links(d.evidence, uploads) || "None"}`,
-    `**Where:** ${d.where.length ? d.where.map((w) => `\`${w}\``).join(", ") : "Not found"}`,
-    `**Reproduced:** ${d.reproduced}`,
+    `**Actual:** ${d.actual}`,
   ];
   const shown = images(d.evidence, uploads);
   if (shown.length) lines.push("", ...shown);
-  if (d.agentNotes.trim()) lines.push("", "+++ Agent notes", "", d.agentNotes.trim(), "", "+++");
+  lines.push("", "**Evidence**", "", ...(d.evidence.length ? evidenceList(d.evidence, uploads) : ["None"]));
+  lines.push("", `Found by QA of \`${branch}\` in [${scope.identifier}](${scope.url}) · ${d.severity} · ${d.area}`);
+  const notes = [
+    `**Where:** ${d.where.length ? d.where.map((w) => `\`${w}\``).join(", ") : "Not found"}`,
+    `**Reproduced:** ${d.reproduced}`,
+    ...(d.agentNotes.trim() ? ["", d.agentNotes.trim()] : []),
+  ];
+  lines.push("", "+++ Agent notes", "", ...notes, "", "+++");
   return lines.join("\n");
 }
 
