@@ -261,22 +261,23 @@ deepen-refute/extract.md     not called by the agent: the factory resumes the se
 
 ### `qa-plan`
 
-Starts from: the `oscar-factory:qa-plan` label, on a ticket Oscar files: a `**Branch:**` line (`main` without one) and the focus, in his words.
+Starts from: the `oscar-factory:qa-plan` label, on a ticket Oscar files: a `**Branch:**` line (`main` without one), a `**Mode:**` line (`find bugs` without one, or `verify fixes`) and the focus, in his words. The mode is copied into every QA scope it files.
 
 Ends with: proposals, and no commits. The factory posts them as one comment tagged `qa-plan proposals`: the filed QA scopes first, a linked line each, then each one still proposed folded under its number and title, then **Needs a human**, the flows only a runner gap would test. While any is still proposed, the ticket waits on Oscar, who replies ("Accept 1, 2, 4. Drop 3. For 2 also cover coupon stacking") and adds the label again. A later run revises what he asked, and the factory files each QA scope he accepted that isn't filed yet as a sub-ticket titled `QA: <Area>`, with its description (`tasks/qa/scope.ts`, whose `**Branch:**` line `qa` reads). Each is filed already labelled `oscar-factory:qa`, which starts its run, and names the other QA scopes by title, with their tickets where they are filed already. The ones he didn't mention stay proposals. A filed QA scope lives on its ticket from then on: it is never filed again, even cancelled, nor rewritten, and the proposals comment links it instead of repeating it. Once none is left proposed, the run ends done: nothing waits on Oscar, and the QA verdict follows on its own. The comment ends with the proposals as the agent wrote them, folded, for its Decisions and Gaps. Filing anything adds the flag label `oscar-factory:qa-release` to the ticket, never taken off: it is how the QA verdict finds the release. The loop cap (5 runs) bounds the back-and-forth. A run that timed out, or whose proposals couldn't be read, files nothing.
 
 **The QA verdict** is qa-plan's `watch` (`verdict.ts`), not a run. Linear's webhook tells it when a sub-ticket of an `oscar-factory:qa-release` ticket changes, or a ticket related to one does, such as a defect ticket's priority or state (see `Task.watch` in `src/task.ts`). Once every filed QA scope, a sub-ticket titled `QA: …` and not cancelled, has finished, it posts the QA verdict on the qa-plan ticket, tagged `qa verdict`. A QA scope has finished when its last run's report is its coverage, and no `qa` run is queued or working: a run that failed without coverage holds the QA verdict back. The verdict is set by rule: no-go on any Blocker, go with caveats on any High, otherwise go. It counts the tickets each QA scope's last coverage names, the ones it filed and the known ones that reproduced, each at its Linear priority now (Urgent is Blocker; no priority counts as Low): Oscar regrades a defect by changing its priority. A Canceled ticket doesn't count. A ticket marked a duplicate counts once with the ticket it duplicates, at the graver severity, and a ticket two QA scopes hit counts once. Under the verdict come a row per QA scope (passed, defects by severity, blocked, not reached), the Blockers and Highs with their titles, the commits tested, and **Needs a human**: the proposals' list and every blocked flow. It ends with a fingerprint, and is posted again only when that changes: a priority, a ticket cancelled or marked a duplicate, a QA scope run again or one more filed. A coverage posted before defects were tickets still reads: its counts and its known tickets count, its `QA-n` comments don't.
 
-Before any runner, the run's base is the ticket's `**Branch:**` line, and `prepare` gathers what a `qa` run gets (the release changes, the known defects and their file, and the runner gaps), plus the last proposals, every reply of Oscar's since the first proposals, the QA scopes already filed, and **Already covered**: the open QA scopes, with their flows, that other `qa-release` tickets filed on the same branch. The runner has no Linear access, so it can't read the other plans itself. It gets no stack and no browser, `branch: "none"`, and 30 minutes.
+Before any runner, the run's base is the ticket's `**Branch:**` line, and `prepare` gathers what steers the plan by its mode (verify fixes: the release changes; find bugs with no focus: the churn, what landed on the branch in the last 30 days; find bugs with a focus: nothing), the known defects and their file, and the runner gaps, plus the last proposals, every reply of Oscar's since the first proposals, the QA scopes already filed, and **Already covered**: the open QA scopes, with their flows, that other `qa-release` tickets filed on the same branch. The runner has no Linear access, so it can't read the other plans itself. It gets no stack and no browser, `branch: "none"`, and 30 minutes.
 
 ```
 qa-plan/prompt.md            the focus (the ticket's description), the last proposals, Oscar's replies, the
-                             filed QA scopes, the release changes, the known defects' index (their
+                             filed QA scopes, the mode section (renderMode: what the mode is for, with
+                             the release changes or the churn), the known defects' index (their
                              descriptions in ~/run/known-defects.md), Already covered, the runner gaps
 ├── 1. factory-rules
 ├── 2. map the product              areas and flows, from routes, pages, schema.graphql and docs-developer
-├── 3–4. split by area              one area per QA scope, every flow in exactly one; depth where the release
-│                                   changes are; one thing to check a flow, marked (UI) or (API), riskiest
+├── 3–4. split by area              only the areas the mode section points at, every flow in exactly one;
+│                                   depth where it points hardest; one thing to check a flow, marked (UI) or (API), riskiest
 │                                   first; sized to one qa run (tasks/qa/scope.ts's budget, checked by the
 │                                   structured pass); runner-gap-only flows → Needs a human
 ├── 5. a later run                  revise what Oscar asked; accepted stays accepted; dropped leaves
@@ -293,7 +294,7 @@ qa-plan/extract.md           not called by the agent: the factory resumes the se
 
 ### `qa`
 
-Starts from: the `oscar-factory:qa` label, on a QA scope `qa-plan` filed, or a ticket Oscar files by hand with a QA scope as its description: a `**Branch:**` line, the area, its flows, and what other QA scopes own.
+Starts from: the `oscar-factory:qa` label, on a QA scope `qa-plan` filed, or a ticket Oscar files by hand with a QA scope as its description: a `**Branch:**` line, a `**Mode:**` line (`find bugs` without one), the area, its flows, and what other QA scopes own.
 
 Ends with: findings and evidence, and no commits. The factory uploads the evidence the structured pass names. Before it files anything, when Bug tickets were created since the run started (other QA scopes run in parallel and can't see each other), a follow-up pass (`parallel.ts`, `Prepared.followUp`) asks the session once whether each new defect is one of them; a match is treated as a known defect. Then:
 - **A new defect** is a Bug ticket (`report.ts` `renderBugTicket`): unassigned, its priority from its severity (Blocker is Urgent), labelled `Bug` plus the labels the structured pass chose from the team's label rules (`bug-labels.ts`: Area exactly one, Surface all that apply, and any ungrouped label whose description fits), and related to the QA scope. Its title is `<Area>: <what's wrong>`, and its description is written for a reader who comes to it cold: a plain summary, then Steps, Expected, Actual, its pictures, the evidence a file per line, and "Found by QA of `<branch>` in <QA scope> · severity · area"; Where, Reproduced and the agent's notes are folded.
@@ -304,7 +305,7 @@ Ends with: findings and evidence, and no commits. The factory uploads the eviden
 Then the coverage summary, tagged `qa coverage`: a head counting new defects and known ones that still reproduce apart, a row per flow, linked to its evidence or its ticket, a **UI not covered** line when the QA scope's `**Interface:**` includes the UI and UI flows went unwalked (the QA verdict lists it under Needs a human), a **No picture** line naming the UI flows walked without a screenshot or video, the commits tested, and the passing evidence and the suspects folded. A run that succeeds ends done: the tickets are its result. A timed-out run with readable coverage files and posts it too, and waits on Oscar: its unreached flows say how far it got. When the follow-up pass fails, every new defect is filed anyway and the report says they may duplicate another QA scope's.
 
 Before any runner, the run's base is the ticket's `**Branch:**` line (`Task.base`; `main` without one), and `prepare` gathers:
-- the release changes: each repo's first-parent commits in `production..<branch>`, with their PRs and the tickets they name, up to 100 per repo (`release.ts`). None on `production` itself: a whole-area run.
+- the release changes, for verify fixes only: each repo's first-parent commits in `production..<branch>`, with their PRs and the tickets they name, up to 100 per repo (`release.ts`). None on `production` itself. Find bugs gets none: its code hunt reads the area's own code.
 - the known defects (`defects.ts`): every open Bug ticket in the team and every one completed in the last 60 days, page by page with no cap. Their descriptions go to the runner as `~/run/known-defects.md` (`Prepared.inputs`), each cut at 4000 characters; the prompt carries an index, one line each.
 - the label rules, from the team's labels and their descriptions (`bug-labels.ts`), for the tickets it files.
 - the runner gaps, from `factory-stack`'s "Runner gaps" section, so the list lives in one place.
@@ -312,16 +313,17 @@ Before any runner, the run's base is the ticket's `**Branch:**` line (`Task.base
 It gets the stack and the browser, `branch: "none"` on its base, and 90 minutes.
 
 ```
-qa/prompt.md                 the QA scope (the ticket's description), the release changes, the known defects'
+qa/prompt.md                 the QA scope (the ticket's description), the mode section (renderMode), the known defects'
                              index (their descriptions in ~/run/known-defects.md), the label rules, the
                              runner gaps
 ├── 1. factory-rules
 ├── 2. factory-stack                the stack, login, and its Runner gaps
 │   factory-capture              how to take screenshots and videos, and check them
-├── 3. plan                         the QA scope's flows first, then any from the focus and the release changes;
-│                                   an open known defect in the area with no flow gets one; each flow UI or API,
+├── 3. plan                         the QA scope's flows first, then any from the mode section and the code
+│                                   hunt; no flow just to walk an open known defect again; each flow UI or API,
 │                                   the UI flows walked first
-├── 4. the code hunt                read-only subagents over the release changes, in parallel: suspects only;
+├── 4. the code hunt                read-only subagents, in parallel, over the area's own code (find bugs) or
+│                                   the release changes (verify fixes): suspects only;
 │                                   the browser, API and database stay with the main agent
 ├── 5. walk every flow              UI in the browser; API as an external client (client credentials, bearer
 │                                   token, checked against schema.graphql and docs-developer); evidence for

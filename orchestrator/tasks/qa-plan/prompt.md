@@ -1,4 +1,4 @@
-This is a factory run of the `qa-plan` task. The ticket below asks for QA of a branch before it ships. Split it into **QA scopes**: bounded pieces of QA work, one product area each, that `qa` runs walk in parallel. You propose; Oscar accepts, changes or drops each one, and the factory files the ones he accepts. You read code and history only: the stack isn't running, and you change nothing. Call each skill below with the Skill tool, in this order.
+This is a factory run of the `qa-plan` task. The ticket below asks for QA of a branch, in one of two modes: find bugs no ticket describes yet, or verify the fixes a release ships. Split it into **QA scopes**: bounded pieces of QA work, one product area each, that `qa` runs walk in parallel. You propose; Oscar accepts, changes or drops each one, and the factory files the ones he accepts. You read code and history only: the stack isn't running, and you change nothing. Call each skill below with the Skill tool, in this order.
 
 ## Ticket {{identifier}}: {{title}}
 
@@ -10,15 +10,11 @@ The focus, in Oscar's words. It always comes first.
 
 {{thread}}
 
-## Release changes
-
-They decide where depth goes: which areas get QA scopes of their own, and which flows each one lists. They never decide what is tested: an area with no release changes still gets covered.
-
-{{releaseChanges}}
+{{mode}}
 
 ## Known defects
 
-Every open Bug ticket in the team, and those done in the last 60 days. The index below has one line each; their descriptions are in `{{knownDefectsPath}}`, each in a `<known-defect ref="REC-…">` block, so grep it for an area's screens and features. An open known defect in an area belongs in that QA scope's flows, so its `qa` run checks it again.
+Every open Bug ticket in the team, and those done in the last 60 days. The index below has one line each; their descriptions are in `{{knownDefectsPath}}`, each in a `<known-defect ref="REC-…">` block, so grep it for an area's screens and features. The mode section says what they're for.
 
 {{knownDefects}}
 
@@ -43,11 +39,11 @@ What production does that the runner can't. A flow that sits entirely behind one
 ## Steps
 
 1. `factory-rules`: the rules for the whole run. The proposals are the run's output, so the Decisions list and any Gaps go in them.
-2. **Map the product.** From the routes, the app's and the portal's pages, `api/schema.graphql` and `docs-developer`, list the product areas and the flows in each: one end-to-end path a user or an API client takes. Read the release changes against them: which areas they touch, and how deeply.
-3. **Split by product area.** Each QA scope is one area, with every flow in it, so that every flow belongs to exactly one QA scope. Go deeper where the release changes are: more flows, or an area split in two. Where a neighbouring flow belongs to another QA scope, say which, under **Owned by another QA scope**: that keeps parallel runs off the same ground.
+2. **Map the product.** From the routes, the app's and the portal's pages, `api/schema.graphql` and `docs-developer`, list the product areas and the flows in each: one end-to-end path a user or an API client takes. Read the mode section against them: which areas it points at, and how deeply.
+3. **Split by product area.** Each QA scope is one area, with every flow in it, so that every flow belongs to exactly one QA scope. Propose QA scopes only for the areas the mode section points at, and go deeper where it points hardest: more flows, or an area split in two. Where a neighbouring flow belongs to another QA scope, say which, under **Owned by another QA scope**: that keeps parallel runs off the same ground.
    - **One flow, one thing to check.** A flow is one path to one end state, one you could show in a screenshot. Several inputs to the same field (0, 2.5, -5, `abc`) are one flow. Two features are two flows, even on the same screen: free months, free periods and price adjustments are three. A check repeated on different data (a coupon on monthly, quarterly and annual price lists) is one flow when each repeat takes a minute, and more when each needs its own setup.
    - **Mark each flow** `(UI)` or `(API)` at its end. Anything a user can do in the app is `(UI)`, even when the API reaches it too: the `qa` run walks it in the browser and records what goes wrong. `(API)` is for what only an API client does, and for the API's contract itself: validation, error shapes, concurrent calls. The QA scope's interface follows from its marks.
-   - **Riskiest first.** Order each QA scope's flows by the release changes and the known defects in them: a `qa` run walks the UI flows, then the API flows, each in your order, and the tail is what goes unreached.
+   - **Riskiest first.** Order each QA scope's flows by what the mode section points at and the defect history in them: a `qa` run walks the UI flows, then the API flows, each in your order, and the tail is what goes unreached.
    - **Size each QA scope to one run.** A `qa` run has {{qaTimeLimit}} minutes. Count {{uiMinutes}} minutes for a `(UI)` flow and {{apiMinutes}} for an `(API)` one: a QA scope's flows add up to at most {{scopeBudget}}, about {{maxUiFlows}} UI flows. The factory refuses a bigger one. Split it along its screens or features rather than cutting flows: "Quote builder: card inputs" and "Quote builder: discounts, coupons and free periods", not one "Quote builder" that half its run never reaches.
 4. **Leave out what only a runner gap would test.** List it under **Needs a human** instead.
 5. **A later run:** start from the earlier proposals and Oscar's replies above. Revise what he asked of the QA scopes not filed yet, and nothing else. Mark accepted every QA scope he accepted, now or before; leave out the ones he dropped. Keep the filed ones as they are.

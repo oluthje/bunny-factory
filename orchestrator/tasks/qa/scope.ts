@@ -35,6 +35,28 @@ export function interfaceOf(description: string): ScopeInterface | null {
 
 export type ScopeInterface = "UI" | "API" | "UI and API";
 
+/**
+ * What a QA ticket is for, from its `**Mode:**` line: `find bugs` hunts for bugs no ticket describes,
+ * steered by its focus or, with none, by churn, never by the release; `verify fixes` checks that the
+ * fixes the release ships hold. A ticket with no such line finds bugs.
+ */
+export type QaMode = "find" | "verify";
+
+/** The `**Mode:**` line's words for each mode. */
+export const MODE_WORDS: Record<QaMode, string> = { find: "find bugs", verify: "verify fixes" };
+
+const MODE_LINE = /^\s*\*\*Mode:\*\*\s*(find bugs|verify fixes)\s*$/im;
+
+export function modeOf(description: string): QaMode {
+  return MODE_LINE.exec(description)?.[1]?.toLowerCase() === MODE_WORDS.verify ? "verify" : "find";
+}
+
+/** The `Focus: …` line a qa-plan ticket carries, or null when it has none or says none. */
+export function focusOf(description: string): string | null {
+  const focus = /^\s*Focus:\s*(.+?)\s*$/im.exec(description)?.[1] ?? null;
+  return focus && !/^none\.?$/i.test(focus) ? focus : null;
+}
+
 /** How long a qa run gets: qa-plan sizes each QA scope to fit it. */
 export const QA_TIME_LIMIT_MINUTES = 90;
 
@@ -55,6 +77,7 @@ export const scopeMinutes = (flows: readonly string[]) => flows.reduce((sum, f) 
 /** What a QA scope's description says. `owner` names the QA scope that owns a flow left out here. */
 export type ScopeDescription = {
   branch: string;
+  mode: QaMode;
   area: string;
   interface: ScopeInterface;
   flows: readonly string[];
@@ -67,7 +90,7 @@ export const scopeTitle = (area: string) => `QA: ${area}`;
 
 /** The description, in the shape docs/qa-design.md fixes. */
 export function renderScope(s: ScopeDescription): string {
-  const lines = [`**Branch:** ${s.branch}`, `**Area:** ${s.area}`, `**Interface:** ${s.interface}`, "", "**Flows**", ...s.flows.map((f, i) => `${i + 1}. ${f}`)];
+  const lines = [`**Branch:** ${s.branch}`, `**Mode:** ${MODE_WORDS[s.mode]}`, `**Area:** ${s.area}`, `**Interface:** ${s.interface}`, "", "**Flows**", ...s.flows.map((f, i) => `${i + 1}. ${f}`)];
   lines.push("", "**Release changes in this area**", ...(s.releaseChanges.length ? s.releaseChanges.map((c) => `- ${c}`) : ["None."]));
   if (s.ownedElsewhere.length) lines.push("", "**Owned by another QA scope**", ...s.ownedElsewhere.map((o) => `- ${o.what} → ${o.owner}`));
   return lines.join("\n");

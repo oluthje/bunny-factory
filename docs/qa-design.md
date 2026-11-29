@@ -6,7 +6,8 @@ Agreed 2026-11-25 and built; defects became Bug tickets on 2026-11-28. Two new t
 
 ```
 Oscar files a ticket: oscar-factory:qa-plan
-  "Branch: release/2026-11-25. Focus: billing, portal checkout, the subscriptions API."
+  "Mode: find bugs. Focus: billing, portal checkout, the subscriptions API."
+  or "Branch: release/2026-11-25. Mode: verify fixes."
         │
         ▼
 qa-plan run ── proposes QA scopes in one comment, each numbered and folded ──▶ waits on Oscar
@@ -30,15 +31,17 @@ Oscar does the partitioning: `qa-plan` proposes, he accepts, edits or drops. He 
 ## Inputs to both tasks
 
 - **Branch.** A `**Branch:** <name>` line in the ticket's description; `main` when absent. `qa-plan` copies it into every QA scope it files. A release candidate is a branch like any other.
+- **Mode.** A `**Mode:** find bugs | verify fixes` line; find bugs when absent. `qa-plan` copies it into every QA scope it files. The two never mix: a ticket either hunts for new bugs or checks fixes.
+  - **Find bugs** hunts for bugs no ticket describes yet. A focus picks the areas, and the last release doesn't matter: each focus area is planned whole, and `qa`'s code hunt reads the area's own code. With no focus, churn picks the areas: `prepare` lists what landed on the branch in the last 30 days (`tasks/qa/release.ts`). Known defects are never a flow; they show where an area breaks and are matched against what a run finds.
+  - **Verify fixes** checks that the fixes a release ships hold. `prepare` computes the release changes, `production..<branch>` in every repo: commits, PRs and their linked tickets. Each done known defect a release change fixes gets a flow, with the nearby cases the fix should cover; an open one never does. `qa`'s code hunt reads the release changes for cases a fix missed. Mostly run in bulk before a release.
 - **Focus.** The rest of the description, in Oscar's words. It always comes first.
-- **Release changes.** `prepare` computes `production..<branch>` in every repo: commits, PRs and their linked tickets. It steers attention (which areas get QA scopes, where the code hunt starts), never what is tested. An empty diff, as on `production` itself, means a whole-area run.
 - **Known defects.** `prepare` gathers every open Bug ticket in the team and every one completed in the last 60 days, with no cap (the team has 250+ open). Too many for the prompt: their descriptions go to the runner as `~/run/known-defects.md`, and the prompt carries an index (id, state, title) and says to grep the file. See [Duplicates](#duplicates).
 - **Runner gaps.** Both prompts carry the list (below), filled from `factory-stack`'s "Runner gaps" section by a placeholder so it lives in one place.
 
 ## `qa-plan`
 
-- `branch: "none"` on the named branch, no stack, no browser, 30 minutes. It reads code and the release changes.
-- **Partitions by product area**, using the release changes to decide where depth goes. Every flow belongs to exactly one QA scope.
+- `branch: "none"` on the named branch, no stack, no browser, 30 minutes. It reads code, and the release changes or the churn as its mode says.
+- **Partitions by product area**, proposing QA scopes only for the areas its mode points at: the focus, the churn or the release changes. Every flow belongs to exactly one QA scope.
 - **One flow, one thing to check**, marked `(UI)` or `(API)`: anything a user can do in the app is UI. Riskiest first, since the tail is what a `qa` run leaves unreached.
 - **Sized to one `qa` run**: 8 minutes a UI flow, 4 an API flow, at most 64 a QA scope (about 8 UI flows) of qa's 90 (`tasks/qa/scope.ts`). The structured pass refuses a bigger proposed one, or one with unmarked flows; an accepted one stays as Oscar accepted it. An area too big for one run is split along its screens or features.
 - **Knows what other plans cover.** Before the run, the orchestrator gathers the open QA scopes, with their flows, that other `qa-plan` tickets filed on the same branch, and the prompt lists them as **Already covered**: the runner has no Linear access to read them itself.
@@ -50,6 +53,7 @@ A QA scope's description, proposed or filed:
 
 ```markdown
 **Branch:** release/2026-11-25
+**Mode:** verify fixes
 **Area:** Portal checkout
 **Interface:** UI and API
 
@@ -74,7 +78,7 @@ A QA scope's description, proposed or filed:
 - **Job 1, end to end: walk every flow in the QA scope**, as the user or API client would, creating the data each flow needs. This is the main job.
   - **UI flows** in the browser. When the QA scope's interface includes the UI, a flow a user can do in the app is a UI flow, with the API only for seeding and checking, and the UI flows go first: API calls are quicker, and done first they use up the time the UI needs.
   - **API flows** as an external client: create an API client with client credentials enabled (`bin/rails runner`, or Settings → API Clients in the app), exchange its id and secret at `https://bunny.bunny.internal/oauth/token`, call `/graphql` and `/api/...` with the bearer token. Reuse the token: issuance is limited to 12 a minute per client. Check behaviour against the contract: `api/schema.graphql` and the developer docs in `~/bunny/docs-developer`. The dev-only `DevAuthAsUser` header is for seeding data only, never in an API flow.
-- **Job 2, the code hunt.** Read-only subagents go through the release changes in the area for suspects, in parallel. Each suspect becomes an extra flow to try in the UI or the API, or with a spec. UI and API work stays in the main agent: there is one browser and one database.
+- **Job 2, the code hunt.** Read-only subagents go through the code for suspects, in parallel: the area's own code to find bugs, the release changes in it to verify fixes. Each suspect becomes an extra flow to try in the UI or the API, or with a spec. UI and API work stays in the main agent: there is one browser and one database.
 - **No evidence, no defect.** A suspect that never reproduces goes in the summary's folded **Suspects, not reproduced** list, not in a comment of its own.
 - **Runner gaps are never defects.** A flow stopped by one is blocked.
 - **Known defects are matched, not reported again.** See [Duplicates](#duplicates).
@@ -212,7 +216,7 @@ Each is a hook or fix any task can use, in its own commit (see [coding-standards
 Add a **QA** section after _Tasks and runs_, and `qa-plan` and `qa` to the task list in _Task_. Rename `factory-stack`'s "Known gaps" to "Runner gaps".
 
 **QA scope**:
-One bounded piece of QA work: a branch, an area, its flows, the release changes in it, and what other QA scopes own. Proposed in a `qa-plan` comment and, once Oscar accepts it, filed as a `qa` sub-ticket.
+One bounded piece of QA work: a branch, a mode, an area, its flows, the changes in it, and what other QA scopes own. Proposed in a `qa-plan` comment and, once Oscar accepts it, filed as a `qa` sub-ticket.
 _Avoid_: charter, slice, area, partition, test plan, plain "scope" (API clients have OAuth scopes)
 
 **Flow**:

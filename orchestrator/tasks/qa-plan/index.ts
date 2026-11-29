@@ -6,17 +6,17 @@
 // finished, it posts the QA verdict on its ticket, and again whenever the verdict changes.
 // The tree of its prompt is in tasks/README.md; the design is docs/qa-design.md.
 import { config } from "../../src/config.ts";
-import { commitsBetween } from "../../src/git.ts";
+import { commitsBetween, commitsSince } from "../../src/git.ts";
 import { IN_PROGRESS_LABEL, QA_RELEASE_LABEL, taskLabel } from "../../src/labels.ts";
 import { applyLabels, createTicket, postComment, type RatedTicket, ratedTickets, subTickets, ticketComments, ticketsWithLabel, ticketsWithLabelOpenOrDoneSince, ticketThreads } from "../../src/linear.ts";
 import { commentText, hasCommentTag, linearComment } from "../../src/logic.ts";
 import { skillSection } from "../../src/prompt.ts";
 import { finish, passResult, type Outcome, type Prepared, type RunContext, type Task, type Watch } from "../../src/task.ts";
 import { BUG_LABEL, doneSince, KNOWN_DEFECTS, knownDefectsOf, renderKnownDefectsFile, renderKnownIndex } from "../qa/defects.ts";
-import { MAX_COMMITS, RELEASED, renderReleaseChanges, type RepoChanges } from "../qa/release.ts";
-import { branchOf, flowsOf, scopeTitle } from "../qa/scope.ts";
+import { CHURN_DAYS, MAX_COMMITS, RELEASED, renderChurn, renderReleaseChanges, type RepoChanges } from "../qa/release.ts";
+import { branchOf, flowsOf, focusOf, modeOf, scopeTitle } from "../qa/scope.ts";
 import { countDefects, defectTickets, fingerprintOf, lastRunCoverage, missingTargets, renderVerdict, type ScopeState, VERDICT_TAG } from "./verdict.ts";
-import { type CoveredScope, PROPOSALS, promptVars, renderAlreadyCovered, renderThread } from "./prompt.ts";
+import { type CoveredScope, PROPOSALS, promptVars, renderAlreadyCovered, renderMode, renderThread } from "./prompt.ts";
 import { anyProposed, type Filed, filedByArea, needsHumanOf, oscarReplied, parseProposals, PROPOSALS_TAG, proposalsJsonSchema, proposalsRetryPrompt, renderProposals, scopeDescription, toFile } from "./proposals.ts";
 
 export const qaPlan: Task = {
@@ -81,9 +81,18 @@ async function postVerdict({ step, parent }: Parameters<Watch["changed"]>[0]): P
 }
 
 async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunContext): Promise<Prepared> {
-  const releaseChanges: RepoChanges[] = await step.run("gather-release-changes", async (): Promise<RepoChanges[]> =>
-    base === RELEASED ? [] : Promise.all(config.repos.map(async (repo) => ({ repo, changes: await commitsBetween(repo, RELEASED, base, MAX_COMMITS) }))),
-  );
+  // What steers the plan: verify fixes reads the release changes; find bugs reads its focus, or
+  // with none the churn; never the release.
+  const mode = modeOf(ticket.description);
+  const focus = focusOf(ticket.description);
+  const changes: string = await step.run("gather-changes", async (): Promise<string> => {
+    if (mode === "verify") {
+      const repos: RepoChanges[] = base === RELEASED ? [] : await Promise.all(config.repos.map(async (repo) => ({ repo, changes: await commitsBetween(repo, RELEASED, base, MAX_COMMITS) })));
+      return renderReleaseChanges(base, repos);
+    }
+    if (focus) return "";
+    return renderChurn(base, await Promise.all(config.repos.map(async (repo) => ({ repo, changes: await commitsSince(repo, base, CHURN_DAYS, MAX_COMMITS) }))));
+  });
 
   // The same known defects a qa run gets: every open Bug ticket, and those done lately.
   const known = await step.run("gather-known-bugs", async () => knownDefectsOf(await ticketsWithLabelOpenOrDoneSince(BUG_LABEL, doneSince(new Date()))));
@@ -112,7 +121,7 @@ async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunConte
   return {
     vars: promptVars({
       thread,
-      releaseChanges: renderReleaseChanges(base, releaseChanges),
+      mode: renderMode(mode, focus, changes),
       knownDefects: renderKnownIndex(known),
       alreadyCovered: renderAlreadyCovered(covered),
       runnerGaps,
@@ -146,13 +155,13 @@ async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunConte
         // filed before it by ticket, and the rest by title.
         for (const s of toFile(proposals, filed)) {
           const t = await step.run(`file-scope-${s.number}`, () =>
-            createTicket({ title: scopeTitle(s.area), description: scopeDescription(s, proposals, base, filed), labels: [taskLabel("qa")], parentId: ticket.id }),
+            createTicket({ title: scopeTitle(s.area), description: scopeDescription(s, proposals, base, mode, filed), labels: [taskLabel("qa")], parentId: ticket.id }),
           );
           filed[s.area.toLowerCase()] = { ...t, cancelled: false };
         }
         // The QA verdict finds the release by its flag.
         if (Object.keys(filed).length) await step.run("flag-release", () => applyLabels(ticket.id, { add: [QA_RELEASE_LABEL], remove: [] }));
-        text = renderProposals(proposals, base, filed, written);
+        text = renderProposals(proposals, base, mode, filed, written);
         if (!anyProposed(proposals, filed)) next = "done";
       } else {
         const why = !written ? "without writing proposals" : !proposals ? `without readable proposals (${extracted && !extracted.ok ? extracted.error : "none"})` : "";

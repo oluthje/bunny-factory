@@ -1,5 +1,6 @@
 // `qa` walks the flows of one QA scope (its ticket) on the branch its `**Branch:**` line names, with
-// the stack and the browser, and hunts the release changes for suspects. Nothing is pushed. The
+// the stack and the browser, and hunts for suspects: in the release changes when its `**Mode:**`
+// line says verify fixes, in the area's own code when it says find bugs. Nothing is pushed. The
 // factory files each new defect as a Bug ticket related to the QA scope (a regression of a done one
 // too), comments on each open known defect the run checked again, and posts the coverage summary on
 // the ticket. Before filing, a follow-up pass asks whether a defect is one another run filed
@@ -15,11 +16,11 @@ import { finish, passResult, type Outcome, type Prepared, type RunContext, type 
 import { labelRules, renderLabelRules } from "./bug-labels.ts";
 import { BUG_LABEL, doneSince, KNOWN_DEFECTS, knownDefectsOf, PRIORITY_OF, renderKnownDefectsFile, renderKnownIndex } from "./defects.ts";
 import { type Asked, matchesOf, parseSameAs, sameAsJsonSchema, sameAsPrompt, sameAsRetryPrompt } from "./parallel.ts";
-import { FINDINGS, promptVars } from "./prompt.ts";
+import { FINDINGS, promptVars, renderMode } from "./prompt.ts";
 import { MAX_COMMITS, RELEASED, renderReleaseChanges, type RepoChanges } from "./release.ts";
 import { bugTitle, COVERAGE_TAG, type DefectLinks, noLongerReproduces, renderBugTicket, renderCoverage, reproducedComment, testedOn } from "./report.ts";
 import { isFiled, type KnownRefs, parseQaResult, type QaResult, qaResultJsonSchema, qaRetryPrompt } from "./result.ts";
-import { branchOf, interfaceOf, QA_TIME_LIMIT_MINUTES } from "./scope.ts";
+import { branchOf, interfaceOf, modeOf, QA_TIME_LIMIT_MINUTES } from "./scope.ts";
 
 export const qa: Task = {
   skills: ["factory-rules", "factory-stack", "factory-capture"],
@@ -36,9 +37,10 @@ export const qa: Task = {
 };
 
 async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, baseShas }: RunContext): Promise<Prepared> {
-  // What the branch adds to production, per repo: where the code hunt starts.
+  // Verify fixes hunts what the branch adds to production, per repo; find bugs never reads the release.
+  const mode = modeOf(ticket.description);
   const releaseChanges: RepoChanges[] = await step.run("gather-release-changes", async (): Promise<RepoChanges[]> =>
-    base === RELEASED
+    mode !== "verify" || base === RELEASED
       ? []
       : Promise.all(config.repos.map(async (repo) => ({ repo, changes: await commitsBetween(repo, RELEASED, base, MAX_COMMITS) }))),
   );
@@ -65,7 +67,7 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
 
   return {
     vars: promptVars({
-      releaseChanges: renderReleaseChanges(base, releaseChanges),
+      mode: renderMode(mode, renderReleaseChanges(base, releaseChanges)),
       knownDefects: renderKnownIndex(known),
       labelRules: renderLabelRules(rules),
       runnerGaps,

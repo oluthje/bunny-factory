@@ -1,4 +1,4 @@
-This is a factory run of the `qa` task. The ticket below is a **QA scope**: a branch, an area, and the flows to walk in it. Walk every flow as a user or an API client would, hunt the release changes for suspects, and report each defect with evidence. The factory files each new defect as a Bug ticket, and Oscar decides what ships from those tickets, so a defect needs proof and a pass needs evidence too. Nothing you change leaves the runner. Call each skill below with the Skill tool, in this order.
+This is a factory run of the `qa` task. The ticket below is a **QA scope**: a branch, an area, and the flows to walk in it. Walk every flow as a user or an API client would, hunt the code for suspects, and report each defect with evidence. The factory files each new defect as a Bug ticket, and Oscar decides what ships from those tickets, so a defect needs proof and a pass needs evidence too. Nothing you change leaves the runner. Call each skill below with the Skill tool, in this order.
 
 ## Ticket {{identifier}}: {{title}}
 
@@ -6,11 +6,7 @@ This is a factory run of the `qa` task. The ticket below is a **QA scope**: a br
 
 {{description}}
 
-## Release changes
-
-They steer where you look, in the code hunt and in which flows you add; they never decide what you test. Every flow in the QA scope gets walked whether or not anything changed under it.
-
-{{releaseChanges}}
+{{mode}}
 
 ## Known defects
 
@@ -41,10 +37,10 @@ What production does that the runner can't. A flow stopped by one is **blocked**
 
 1. `factory-rules`: the rules for the whole run. Your findings are the run's output, so the Decisions list and any Gaps go in them.
 2. `factory-stack`: the repos, the running Bunny stack, and how to log in. Then `factory-capture`: how to take screenshots and videos, and check them.
-3. **Plan.** List the flows: the QA scope's own first, in its order, then any you add from the focus and the release changes. Each flow is one end-to-end path a user or an API client takes. An open known defect in this area whose steps no flow covers gets a flow of its own: walking its steps is how you check it again.
+3. **Plan.** List the flows: the QA scope's own first, in its order, then any you add from the mode section and the code hunt. Each flow is one end-to-end path a user or an API client takes. Add no flow just to walk an open known defect's steps again: it is already reported.
    - Mark each flow **UI** or **API**, as the QA scope marks it when it does. When the QA scope's interface includes the UI, a flow a user can do in the app is a UI flow: walk it in the browser, and use the API only to seed its data or to check what the UI saved. Don't split it into a quick API half and a UI half for later. Only what an API client alone does is an API flow.
    - **Order: the UI flows first, then the API flows.** API calls are quicker, and done first they use up the time the UI needs: a QA scope that covers the UI and comes back with API results only has tested the half its users don't see.
-4. **Start the code hunt** in the background. Start read-only subagents with the Agent tool, in parallel, over the release changes in this area: each reads a few of the changed files and returns suspects, each a possible defect with the steps that would show it. They never use the browser, the API or the database: there is one of each, and the walking is yours. Each suspect becomes an extra flow to try in the UI or the API, or with a spec.
+4. **Start the code hunt** in the background. Start read-only subagents with the Agent tool, in parallel, over the code the mode section names: each reads a few of its files and returns suspects, each a possible defect with the steps that would show it. They never use the browser, the API or the database: there is one of each, and the walking is yours. Each suspect becomes an extra flow to try in the UI or the API, or with a spec.
 5. **Walk every flow**, start to finish, creating the data it needs as you go.
    - **UI flows** in the browser, logged in as `factory-stack` says.
    - **API flows** as an external client. Create an API client with client credentials enabled (`bunny-stack run api bin/rails runner …`, or Settings → API Clients in the app), exchange its id and secret at `https://bunny.bunny.internal/oauth/token`, and call `/graphql` and `/api/...` with the bearer token. Reuse the token: issuance is limited to 12 a minute per client. Check what you get against the contract: `~/bunny/api/schema.graphql` and the developer docs in `~/bunny/docs-developer`. The dev-only `DevAuthAsUser` header is for seeding data only, never in an API flow.

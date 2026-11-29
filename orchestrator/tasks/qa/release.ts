@@ -28,14 +28,29 @@ function line(c: LoggedCommit): string {
   return `- \`${c.sha.slice(0, 7)}\` ${t}${tickets.length ? ` · ${tickets.join(", ")}` : ""}`;
 }
 
-/** The release changes for the prompt. */
-export function renderReleaseChanges(branch: string, repos: readonly RepoChanges[]): string {
-  if (branch === RELEASED) return `None: the run tests \`${RELEASED}\` itself. This is a whole-area run.`;
-  const sections = repos.flatMap(({ repo, changes }) => {
+/** A section per repo with commits, one line per commit. */
+function repoSections(repos: readonly RepoChanges[]): string[] {
+  return repos.flatMap(({ repo, changes }) => {
     if (!changes || changes.total === 0) return [];
     const more = changes.total - changes.commits.length;
     return [`### ${repo} (${changes.total} ${changes.total === 1 ? "commit" : "commits"})\n\n${changes.commits.map(line).join("\n")}${more > 0 ? `\n- … and ${more} older` : ""}`];
   });
+}
+
+/** The release changes for the prompt. */
+export function renderReleaseChanges(branch: string, repos: readonly RepoChanges[]): string {
+  if (branch === RELEASED) return `None: the run tests \`${RELEASED}\` itself. This is a whole-area run.`;
+  const sections = repoSections(repos);
   if (!sections.length) return `None: \`${branch}\` adds nothing to \`${RELEASED}\`. This is a whole-area run.`;
   return `What \`${branch}\` adds to \`${RELEASED}\`, newest first.\n\n${sections.join("\n\n")}`;
+}
+
+/** How far back churn looks: a find-bugs plan with no focus picks its areas from what changed in this window. */
+export const CHURN_DAYS = 30;
+
+/** The churn for the prompt: per repo, what landed on the branch in the last {@link CHURN_DAYS} days. */
+export function renderChurn(branch: string, repos: readonly RepoChanges[]): string {
+  const sections = repoSections(repos);
+  if (!sections.length) return `None: nothing landed on \`${branch}\` in the last ${CHURN_DAYS} days.`;
+  return `What landed on \`${branch}\` in the last ${CHURN_DAYS} days, newest first.\n\n${sections.join("\n\n")}`;
 }
