@@ -28,6 +28,28 @@ export async function createSandbox(name: string, runId: string, lifetimeMinutes
   return sb.id;
 }
 
+/**
+ * The run's sandbox, started: the one a cut-off attempt left behind if there is one, else a new one.
+ * A sandbox that doesn't start in 5 minutes is deleted before the error is thrown. It is usually stuck
+ * on one Daytona machine (each machine copies a new snapshot's image the first time it uses it, and
+ * one can hang there), so the step's retry creates a new sandbox, most likely on another machine,
+ * instead of waiting on the stuck one again.
+ */
+export async function startSandbox(name: string, runId: string, lifetimeMinutes: number): Promise<string> {
+  const existing = await getSandbox(name).catch(() => null);
+  try {
+    if (existing) {
+      await existing.waitUntilStarted(300);
+      return existing.id;
+    }
+    return await createSandbox(name, runId, lifetimeMinutes);
+  } catch (err) {
+    const stuck = existing ?? (await getSandbox(name).catch(() => null));
+    if (stuck) await deleteSandbox(stuck.id).catch(() => {});
+    throw err;
+  }
+}
+
 export async function getSandbox(id: string): Promise<Sandbox> {
   return daytona().get(id);
 }

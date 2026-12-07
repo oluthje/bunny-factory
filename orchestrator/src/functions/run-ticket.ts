@@ -24,13 +24,13 @@ import { mayStartRuns, parseChangedRepos, sandboxName, shQuote, type Ticket } fr
 import { buildPrompt, SETTINGS_FILE, SKILLS_DIR, TASKS_DIR } from "../prompt.ts";
 import { ARTIFACTS, EVIDENCE_DIR, HOME, RUN_DIR } from "../runner-paths.ts";
 import {
-  createSandbox,
   deleteSandbox,
   download,
   exitCodeOf,
   getSandbox,
   sh,
   startBackground,
+  startSandbox,
   upload,
 } from "../sandbox.ts";
 import { passCommand, STRUCTURED_RETRIES } from "../structured.ts";
@@ -199,12 +199,11 @@ export const runTicket = inngest.createFunction(
       }
 
       // 2. The sandbox. Looked up by name first so a retried step doesn't create a second one; one a
-      // cut-off attempt left half-created is waited for.
+      // cut-off attempt left half-created is waited for. One that doesn't start is deleted, so the
+      // retry gets a new one (startSandbox).
       sandboxId = await step.run("create-sandbox", async () => {
         const name = sandboxName(ticket.identifier, runId);
-        const existing = await getSandbox(name).catch(() => null);
-        if (existing) await existing.waitUntilStarted(300);
-        const id = existing?.id ?? (await createSandbox(name, runId, timeLimitMinutes + RUN_OVERHEAD_MINUTES));
+        const id = await startSandbox(name, runId, timeLimitMinutes + RUN_OVERHEAD_MINUTES);
         updateRun(runId, { status: "running", sandboxId: id, snapshot: config.snapshot(), branch });
         return id;
       });
