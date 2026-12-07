@@ -14,7 +14,26 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 say() { printf '\033[34m▸\033[0m %s\n' "$*"; }
-die() { printf '\033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+FAILURE=""
+die() { FAILURE=$*; printf '\033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+
+# Posts to Slack when SLACK_BOT_TOKEN and SLACK_CHANNEL are set (a channel like #factory, or a
+# user ID for a DM). A failed post never fails the build.
+notify() {
+  [[ -n ${SLACK_BOT_TOKEN:-} && -n ${SLACK_CHANNEL:-} ]] || return 0
+  jq -n --arg c "$SLACK_CHANNEL" --arg t "$1" '{channel: $c, text: $t}' |
+    curl -sS --max-time 10 -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+      -H 'Content-Type: application/json; charset=utf-8' --data @- \
+      https://slack.com/api/chat.postMessage | jq -e .ok >/dev/null ||
+    printf '\033[33m!\033[0m Slack notification failed\n' >&2
+}
+on_exit() {
+  local code=$?
+  ((code == 0)) && return
+  notify ":x: Snapshot build failed on $(hostname -s): ${FAILURE:-exit $code at line ${LINENO_AT_ERR:-?}}${LOG:+ (log: runner/$LOG)}"
+}
+trap 'LINENO_AT_ERR=$LINENO' ERR
+trap on_exit EXIT
 
 PUSH=1; [[ ${1:-} == --no-push ]] && PUSH=0
 ENV_FILE=${ENV_FILE:-../.env}
@@ -91,3 +110,4 @@ done
 say "pushed and active in $((SECONDS - t2))s; total $((SECONDS - t0))s"
 echo "$SNAPSHOT" >out/latest-snapshot
 say "snapshot: $SNAPSHOT (also in runner/out/latest-snapshot)"
+notify ":white_check_mark: Snapshot \`$SNAPSHOT\` uploaded to Daytona and active, in $(((SECONDS - t0) / 60))m. Set \`FACTORY_SNAPSHOT=$SNAPSHOT\` to use it."
