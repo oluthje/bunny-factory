@@ -3,7 +3,7 @@
 // into main. Here: the branch's name, where a run works (its base and branch), and what the
 // bulk-batches sweep does next with each bulk branch. Pure: no I/O, so it is unit-tested in
 // test/bulk.test.ts. The I/O is in functions/run-ticket.ts (placing a run) and
-// functions/bulk-batches.ts (the final PR); the merge task merges into the branch.
+// sweeps/bulk-batches.ts (the final PR); the merge task merges into the branch.
 import { config } from "./config.ts";
 import { BULK_LABEL } from "./labels.ts";
 import type { Ticket } from "./logic.ts";

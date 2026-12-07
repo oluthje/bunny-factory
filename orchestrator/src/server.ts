@@ -1,23 +1,23 @@
-// The orchestrator's HTTP server: Inngest calls the functions at /api/inngest, Linear's webhook
-// calls /webhooks/linear (linear-webhook.ts), and Fly's health check calls /health. Inngest's own
-// endpoint answers an unsigned GET with 401 in production, so it can't be the health check.
+// The orchestrator's HTTP server, and its sweeps (sweeps/index.ts). Inngest calls the functions at
+// /api/inngest, Linear's webhook calls /webhooks/linear (linear-webhook.ts), and Fly's health check
+// calls /health. Inngest's own endpoint answers an unsigned GET with 401 in production, so it can't
+// be the health check.
 import http from "node:http";
 import { serve } from "inngest/node";
 import { assertCheckoutCurrent } from "./checkout.ts";
 import { config } from "./config.ts";
-import { bulkBatches } from "./functions/bulk-batches.ts";
 import { clocks } from "./functions/clock.ts";
 import { pickUpBackstop, pickUpTickets } from "./functions/pick-up-tickets.ts";
 import { runCancelled } from "./functions/run-cancelled.ts";
 import { runTicket } from "./functions/run-ticket.ts";
-import { sweepRuns } from "./functions/sweep-runs.ts";
 import { watchSubTickets } from "./functions/watch.ts";
 import { inngest } from "./inngest.ts";
 import { linearWebhookHandler } from "./linear-webhook.ts";
+import { startSweeps } from "./sweeps/index.ts";
 
 await assertCheckoutCurrent();
 
-const functions = serve({ client: inngest, functions: [pickUpTickets, pickUpBackstop, runTicket, runCancelled, sweepRuns, bulkBatches, watchSubTickets, ...clocks] });
+const functions = serve({ client: inngest, functions: [pickUpTickets, pickUpBackstop, runTicket, runCancelled, watchSubTickets, ...clocks] });
 
 const linearWebhook = linearWebhookHandler();
 
@@ -31,3 +31,4 @@ const server = http.createServer((req, res) => {
 server.listen(config.port, () => {
   console.log(`bunny-factory orchestrator on :${config.port}/api/inngest (data: ${config.dataDir})`);
 });
+startSweeps();

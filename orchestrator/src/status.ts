@@ -25,9 +25,9 @@ export type StatusInput = {
 
 /**
  * Linear unchecked for longer than this, while the factory runs, is a warning: the backstop
- * (pick-up-tickets.ts) checks every 10 minutes even when no webhook arrives.
+ * (pick-up-tickets.ts) checks every hour even when no webhook arrives.
  */
-const POLL_STALE_MINUTES = 15;
+const POLL_STALE_MINUTES = 75;
 /** A snapshot older than this should be rebuilt (docs/services.md, "Rebuild policy"). */
 const SNAPSHOT_STALE_DAYS = 7;
 /** Warn this many days before the PAT expires. */

@@ -43,7 +43,6 @@ export const config = {
   claudeSecret: process.env.CLAUDE_SECRET ?? "claude-oauth-token",
   /** How long Claude may run before the factory gives up. */
   claudeTimeoutMinutes: Number(process.env.CLAUDE_TIMEOUT_MINUTES ?? 60),
-  pollSeconds: 30,
   /**
    * The most runs in flight at once, across all tickets. Each runner takes the snapshot's 4 vCPU and
    * 8 GiB, so Daytona's tier 2 allows about 25; the shared Claude subscription's rate limits bind first.

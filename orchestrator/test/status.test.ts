@@ -67,9 +67,9 @@ describe("renderStatus", () => {
     expect(row).toContain("https://github.com/bunnyapp/app/pull/12");
   });
 
-  it("warns when Linear hasn't been checked for over 15 minutes, past the 10-minute backstop", () => {
-    expect(lineWith(renderStatus(input({ lastPolledAt: ago(14) })), "Linear")).not.toContain("⚠");
-    expect(lineWith(renderStatus(input({ lastPolledAt: ago(16) })), "Linear")).toContain("⚠");
+  it("warns when Linear hasn't been checked for over 75 minutes, past the hourly backstop", () => {
+    expect(lineWith(renderStatus(input({ lastPolledAt: ago(74) })), "Linear")).not.toContain("⚠");
+    expect(lineWith(renderStatus(input({ lastPolledAt: ago(76) })), "Linear")).toContain("⚠");
   });
 
   it("doesn't warn about checking Linear while the factory is stopped, since it isn't meant to", () => {
