@@ -57,8 +57,8 @@ These files copy settings from the team's setup. When those change, update them:
 - All job queues share one worker thread. A chat turn can wait behind a batch job that is
   already running.
 - Puma runs one process. To change that, set `WEB_CONCURRENCY=2` in `~/bunny/stack.env`.
-- kong's `/login`, `/widget`, `/bi` (metabase) and `/packs`/`/assets` (admin) routes return 502.
-  Those services aren't in the stack. Login itself works: it lives in app at `/app/login`.
+- kong's `/login`, `/widget`, `/bi` (metabase), `/packs`/`/assets` (admin) and `/plugins/zoom/`
+  routes return 502. Those services aren't in the stack. Login itself works: it lives in app at `/app/login`.
 - integration-tests scenarios that need Stripe keys fail: the runner has none. SAML scenarios use a
   throwaway identity provider key pair made at build time.
 
@@ -77,6 +77,24 @@ Snapshots are built on your Mac, never inside a sandbox: Tier 1/2 sandboxes can'
 The GitHub token needs read access to `api`, `app`, `portal`, `kong`, `components`, `docs`,
 `docs-developer`, `integration-tests` and the private gem repos (`filter_parser`, `operationable`, `skills-internal`). It reaches the build only as a BuildKit
 secret, and run sandboxes never hold it.
+
+### Weekly rebuild
+
+`runner/weekly-rebuild.sh` keeps the snapshot from falling behind `main` (a catch-up fails with
+"the snapshot doesn't match this code" when a private gem moves). `runner/launchd/install.sh` runs it
+every Sunday at 03:00 through launchd, or at the next wake if the Mac was asleep;
+`--uninstall` removes it. Each run:
+
+1. Skips if Docker isn't running.
+2. Builds from its own worktree, `../bunny-factory-weekly-snapshot`, detached at `origin/main`.
+3. Logs the Daytona CLI in with `DAYTONA_API_KEY`, then runs `build-snapshot.sh`, which pushes.
+4. Sets the Fly secret `FACTORY_SNAPSHOT` to the new snapshot, and `FACTORY_SNAPSHOT` in `.env`.
+   The machine restarts; runs in flight keep the runner they have, and new runs get the new snapshot.
+5. Deletes all but the newest 2 snapshots.
+
+It shows a macOS notification with the result, writes `runner/out/weekly-<stamp>.log` and
+`runner/out/weekly-status`, and also posts to Slack when `SLACK_WEBHOOK_URL` is set in `.env`.
+`fac status` flags an old snapshot, which catches a week the rebuild didn't run.
 
 To build only the base on Daytona's builder instead, pass the whole directory as context:
 `daytona-v0 snapshot create bunny-agent --dockerfile Dockerfile --context .` (a `--context stack`

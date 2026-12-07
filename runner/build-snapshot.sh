@@ -75,7 +75,19 @@ t2=$SECONDS
 say "pushing $WARM_TAG to Daytona as snapshot $SNAPSHOT"
 "$DT" snapshot push "$WARM_TAG" --name "$SNAPSHOT" \
   --cpu "${SANDBOX_CPU:-4}" --memory "${SANDBOX_MEMORY:-8}" --disk "${SANDBOX_DISK:-10}" \
-  --entrypoint /usr/local/bin/entrypoint.sh >>"$LOG" 2>&1 || die "push failed: tail $LOG"
-say "pushed in $((SECONDS - t2))s; total $((SECONDS - t0))s"
+  --entrypoint /usr/local/bin/entrypoint.sh >>"$LOG" 2>&1 \
+  || say "push exited non-zero; checking whether Daytona has the snapshot anyway (it can answer the last call with HTML)"
+# Daytona pulls the image after the push; a run can't use the snapshot until it's active.
+state() { "$DT" snapshot list -f json -l 200 2>/dev/null | jq -r --arg n "$SNAPSHOT" '.[] | select(.name == $n) | .state'; }
+for _ in $(seq 1 120); do
+  s=$(state)
+  case $s in
+    active) break ;;
+    ""|pending|pulling|building) sleep 15 ;;
+    *) die "snapshot $SNAPSHOT is $s: tail $LOG" ;;
+  esac
+done
+[[ $s == active ]] || die "snapshot $SNAPSHOT still ${s:-missing} after 30 minutes: tail $LOG"
+say "pushed and active in $((SECONDS - t2))s; total $((SECONDS - t0))s"
 echo "$SNAPSHOT" >out/latest-snapshot
 say "snapshot: $SNAPSHOT (also in runner/out/latest-snapshot)"
