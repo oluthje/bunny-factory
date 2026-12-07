@@ -5,7 +5,8 @@
 # Like kong, the upstream gets Host = its own host:port and the original Host (with port)
 # in X-Forwarded-Host, which Rails uses to rebuild base_url.
 #
-# Not ported: login, widget, metabase (/bi) and admin (/packs, /assets). Those services
+# Not ported: login, widget, metabase (/bi), admin (/packs, /assets) and the zoom plugin
+# (/plugins/zoom/, kong's host port 3001). Those services
 # aren't part of this stack (or of the standard local stack), so their routes return 502.
 {
 	admin localhost:2019
@@ -108,14 +109,14 @@
 			}
 		}
 
-		@app path /app* /plugins/zoom/*
+		@app path /app*
 		handle @app {
 			reverse_proxy 127.0.0.1:3002 {
 				import upstreams
 			}
 		}
 
-		@notInStack path /login* /widget* /bi* /packs* /assets*
+		@notInStack path /login* /widget* /bi* /packs* /assets* /plugins/zoom/*
 		handle @notInStack {
 			respond "Service not part of the lightweight bunny stack" 502
 		}
