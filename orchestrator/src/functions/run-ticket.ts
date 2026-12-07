@@ -5,7 +5,8 @@
 // in tasks/<task>/index.ts (see src/task.ts).
 // Every ending applies a transition from transitions.ts to the ticket's labels; that is how one
 // task hands off to the next. Every step is short; the long parts (catch-up, Claude, the
-// structured-output pass) run in background sessions that we poll.
+// structured-output pass) run in background sessions, and the run waits for runner-exits.ts to say
+// each has exited.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -17,7 +18,7 @@ import { deleteRunInputs } from "../disk.ts";
 import { bundleForRun, importAndPush } from "../git.ts";
 import { branchesOnGitHub, commitIdentity, findOpenPr } from "../github.ts";
 import { RunHeartbeat } from "../heartbeat.ts";
-import { inngest, RUN_REQUESTED, RUN_STOP } from "../inngest.ts";
+import { inngest, RUN_REQUESTED, RUN_STOP, RUNNER_EXITED } from "../inngest.ts";
 import { applyLabels, downloadUpload, ticketParent } from "../linear.ts";
 import { linearUploadUrls, localizeUploads, MAX_UPLOAD_BYTES, uploadPath } from "../linear-uploads.ts";
 import { mayStartRuns, parseChangedRepos, sandboxName, shQuote, type Ticket } from "../logic.ts";
@@ -35,6 +36,7 @@ import {
 } from "../sandbox.ts";
 import { passCommand, STRUCTURED_RETRIES } from "../structured.ts";
 import { skillsFor, TASKS, type TaskName } from "../tasks.ts";
+import { watchExit, type RunnerExited } from "../runner-exits.ts";
 import { finish, requeue, type Pass } from "../task.ts";
 import { finished } from "../transitions.ts";
 
@@ -47,8 +49,14 @@ const FOLLOW_UP_SCHEMA = `${RUN_DIR}/follow-up.schema.json`;
 const FOLLOW_UP_PROMPT = `${RUN_DIR}/follow-up.md`;
 /** How long the structured-output pass may take: it only answers from the session, with no tools. */
 const PASS_TIMEOUT_SECONDS = 600;
-/** The most polls of catch-up, 15 seconds apart. */
-const CATCH_UP_POLLS = 80;
+/** How long catch-up may take. */
+const CATCH_UP_SECONDS = 1200;
+/**
+ * How long one wait for a runner command's exit lasts before the run polls the command itself: the
+ * fallback when runner-exits.ts lost its watch to a restart, or sent the event before the wait began.
+ * Each wait and each poll is an Inngest execution, so this sets what a long command costs.
+ */
+const EXIT_WAIT_SECONDS = 300;
 /** How much of catch-up.log's end a failed catch-up's error keeps: the ticket's failure note shows 1500 characters. */
 const CATCH_UP_LOG_TAIL_CHARS = 1300;
 /**
@@ -56,7 +64,7 @@ const CATCH_UP_LOG_TAIL_CHARS = 1300;
  * every attempt of the structured-output pass and its follow-up, and half an hour for bundles in and out.
  */
 const RUN_OVERHEAD_MINUTES =
-  (CATCH_UP_POLLS * 15) / 60 + (2 * (STRUCTURED_RETRIES + 1) * PASS_TIMEOUT_SECONDS) / 60 + 30;
+  CATCH_UP_SECONDS / 60 + (2 * (STRUCTURED_RETRIES + 1) * PASS_TIMEOUT_SECONDS) / 60 + 30;
 
 /** Playwright MCP, installed and pinned in the snapshot, pointed at its Chromium. Screenshots and videos land in the evidence dir; `devtools` adds the video tools. */
 const MCP_CONFIG = {
@@ -90,8 +98,8 @@ export const runTicket = inngest.createFunction(
     id: "run-ticket",
     triggers: [{ event: RUN_REQUESTED }],
     // Not what caps runs: Inngest counts only steps that are executing, and a run spends most of
-    // its life in step.sleep, which frees the slot. pick-up-tickets keeps at most `maxRuns` in flight
-    // (pick-up-tickets.ts); this only matches it, so every run's steps can execute.
+    // its life waiting (step.waitForEvent), which frees the slot. pick-up-tickets keeps at most
+    // `maxRuns` in flight (pick-up-tickets.ts); this only matches it, so every run's steps can execute.
     concurrency: { limit: config.maxRuns },
     // Records a heartbeat on every call, so sweep-runs can tell a run Inngest has lost.
     middleware: [RunHeartbeat],
@@ -209,6 +217,36 @@ export const runTicket = inngest.createFunction(
       });
       const id = sandboxId;
 
+      /** Starts a long command in its own Daytona session, and watches it (runner-exits.ts). */
+      const startWatched = async (session: string, cmd: string): Promise<string> => {
+        const cmdId = await startBackground(await getSandbox(id), session, cmd);
+        watchExit({ runId, sandboxId: id, session, cmdId });
+        return cmdId;
+      };
+      /**
+       * Waits up to `maxSeconds` for the command to exit: its exit code, or null at the time limit.
+       * Each wait ends on runner-exits.ts's event or after EXIT_WAIT_SECONDS, when one poll checks the
+       * command itself and watches it again.
+       */
+      const waitForExit = async (session: string, cmdId: string, maxSeconds: number): Promise<number | null> => {
+        let exit: number | null = null;
+        for (let i = 0; exit === null && i < Math.ceil(maxSeconds / EXIT_WAIT_SECONDS); i++) {
+          const exited = await step.waitForEvent(`${session}-exit-${i}`, {
+            event: RUNNER_EXITED,
+            timeout: `${EXIT_WAIT_SECONDS}s`,
+            if: `async.data.runId == event.data.runId && async.data.session == '${session}'`,
+          });
+          exit = exited
+            ? (exited.data as RunnerExited).exitCode
+            : await step.run(`${session}-poll-${i}`, async () => {
+                const code = await exitCodeOf(await getSandbox(id), session, cmdId);
+                if (code === null) watchExit({ runId, sandboxId: id, session, cmdId });
+                return code;
+              });
+        }
+        return exit;
+      };
+
       // 3. Bundles, Claude's settings, the task's skills, prompt, docs, Linear uploads and MCP config in. Each repo checks the branch out
       // from its own bundle where it's on GitHub, and from the new base elsewhere. A task that never
       // touches the branch gets a detached `origin/<base>`, so a commit has nowhere to go.
@@ -268,25 +306,18 @@ export const runTicket = inngest.createFunction(
       });
 
       // 4. Catch-up: gems, npm, migrations, then the stack, for a task that uses it. Runs in the
-      // background and is polled. Inngest replays this function for every step, so wall-clock
+      // background and is waited for. Inngest replays this function for every step, so wall-clock
       // times are taken inside steps. Flipping a task's `stack` changes its steps: deploy that with
       // none of its runs in flight (coding standards, rule 9).
       if (settings.stack) {
         const catchUp = await step.run("start-catch-up", async () => ({
           startedAt: Date.now(),
-          cmdId: await startBackground(
-            await getSandbox(id),
+          cmdId: await startWatched(
             "catch-up",
             `set -o pipefail; { bunny-stack up && bunny-stack run api env RAILS_ENV=test bin/rails db:prepare && bunny-stack smoke; } > ${ARTIFACTS}/catch-up.log 2>&1`,
           ),
         }));
-        let catchUpExit: number | null = null;
-        for (let i = 0; catchUpExit === null && i < CATCH_UP_POLLS; i++) {
-          await step.sleep(`catch-up-wait-${i}`, "15s");
-          catchUpExit = await step.run(`catch-up-poll-${i}`, async () =>
-            exitCodeOf(await getSandbox(id), "catch-up", catchUp.cmdId),
-          );
-        }
+        const catchUpExit = await waitForExit("catch-up", catchUp.cmdId, CATCH_UP_SECONDS);
         if (catchUpExit !== 0) {
           // The sandbox is deleted on failure: keep its artifacts and stack logs in the run's
           // folder, and put the end of catch-up.log in the error, which goes on the ticket.
@@ -313,22 +344,14 @@ export const runTicket = inngest.createFunction(
       // 5. Claude, headless, in the background, with the Playwright browser if the task gets one.
       const mcp = settings.browser ? `--mcp-config ${RUN_DIR}/mcp.json ` : "";
       const claude = await step.run("start-claude", async () =>
-        startBackground(
-          await getSandbox(id),
+        startWatched(
           "claude",
           `cd ~/bunny && claude -p --dangerously-skip-permissions ${mcp}--output-format stream-json --verbose < ${RUN_DIR}/prompt.md > ${ARTIFACTS}/claude.jsonl 2> ${ARTIFACTS}/claude.stderr`,
         ),
       );
 
-      // 6. Poll until Claude exits or the time is up.
-      const maxPolls = Math.ceil((timeLimitMinutes * 60) / config.pollSeconds);
-      let claudeExit: number | null = null;
-      for (let i = 0; claudeExit === null && i < maxPolls; i++) {
-        await step.sleep(`claude-wait-${i}`, `${config.pollSeconds}s`);
-        claudeExit = await step.run(`claude-poll-${i}`, async () =>
-          exitCodeOf(await getSandbox(id), "claude", claude),
-        );
-      }
+      // 6. Wait until Claude exits or the time is up.
+      const claudeExit = await waitForExit("claude", claude, timeLimitMinutes * 60);
       const timedOut = claudeExit === null;
       if (timedOut) {
         await step.run("stop-claude", async () =>
@@ -354,8 +377,7 @@ export const runTicket = inngest.createFunction(
             const sb = await getSandbox(id);
             if (attempt > 0) await upload(sb, Buffer.from(retryPrompt(lastError!)), promptFile);
             // Without `fresh`, every attempt resumes the run's own session; with it, every attempt starts anew.
-            return startBackground(
-              sb,
+            return startWatched(
               `${name}-${attempt}`,
               passCommand({
                 prompt: promptFile,
@@ -369,13 +391,7 @@ export const runTicket = inngest.createFunction(
               }),
             );
           });
-          let exit: number | null = null;
-          for (let i = 0; exit === null && i < Math.ceil(PASS_TIMEOUT_SECONDS / 15); i++) {
-            await step.sleep(`${name}-${attempt}-wait-${i}`, "15s");
-            exit = await step.run(`${name}-${attempt}-poll-${i}`, async () =>
-              exitCodeOf(await getSandbox(id), `${name}-${attempt}`, started),
-            );
-          }
+          const exit = await waitForExit(`${name}-${attempt}`, started, PASS_TIMEOUT_SECONDS);
           if (exit === null) {
             // A pass that ran out of time would likely do so again: stop, and go on without its output.
             await step.run(`stop-${name}-${attempt}`, async () =>

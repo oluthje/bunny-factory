@@ -13,10 +13,10 @@ const CURSOR = "linear.updatedAt";
  * place runs start: Oscar adding a label and one run handing off to the next (transitions.ts) both
  * arrive here as a label.
  * - It runs on LINEAR_CHANGED: Linear's webhook (src/linear-webhook.ts) sends one for every change
- *   to a ticket or comment, and `pickUpBackstop` every 10 minutes. A burst of changes, such as this
+ *   to a ticket or comment, and `pickUpBackstop` every hour. A burst of changes, such as this
  *   function's own label writes, becomes one pass 5 seconds after the last. Each pass fetches every
  *   opted-in ticket changed since the cursor, whatever the event said, so a missed webhook costs at
- *   most the backstop's 10 minutes.
+ *   most the backstop's hour.
  * - Picking a ticket up adds in-progress and leaves the task label on, so Linear shows the stage; the
  *   run's end takes it off.
  * - A ticket with a run queued or working waits: the run's end changes its labels, which brings it back.
@@ -118,11 +118,12 @@ export const pickUpTickets = inngest.createFunction(
 );
 
 /**
- * Every 10 minutes, a pass whatever Linear sent: it catches a webhook Linear failed to deliver or
- * the orchestrator missed, such as one sent during a deploy.
+ * Every hour, a pass whatever Linear sent: it catches a webhook Linear failed to deliver or the
+ * orchestrator missed, such as one sent during a deploy. Hourly, not more often: each pass costs
+ * Inngest executions, and webhooks start nearly every pass.
  */
 export const pickUpBackstop = inngest.createFunction(
-  { id: "pick-up-backstop", triggers: [{ cron: "*/10 * * * *" }] },
+  { id: "pick-up-backstop", triggers: [{ cron: "0 * * * *" }] },
   async ({ step }) => {
     await step.sendEvent("linear-changed", { name: LINEAR_CHANGED, data: { source: "backstop" } });
   },

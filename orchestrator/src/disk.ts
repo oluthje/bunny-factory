@@ -1,5 +1,5 @@
 // The data volume (`config.dataDir`, `/data` on Fly): its free space, and the run folders under
-// `runs/` that sweep-runs (functions/sweep-runs.ts) prunes. Which folders go is decided by
+// `runs/` that sweep-runs (sweeps/sweep-runs.ts) prunes. Which folders go is decided by
 // `runFoldersToPrune` in logic.ts; this module only measures and deletes. It never touches the
 // mirrors or factory.db, which live beside `runs/`.
 import { execFile } from "node:child_process";
