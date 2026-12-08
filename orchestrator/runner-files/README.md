@@ -16,7 +16,7 @@ tasks/<task>/
 └── extract.md      the structured pass's prompt, when the task has one
 ```
 
-A grill's runner gets something else: `grill-server/`, the agent server that holds the grill's session (`src/grill-runtime.ts` uploads it and runs `npm ci` there on the runner's first start), with the same `settings.json` and the `factory-stack` skill. Its `turn.mjs` is pure and tested from `test/grill-server.test.ts`; it is plain JavaScript because the runner's Node (20) runs it as it is. See [docs/services.md](../../docs/services.md#grills).
+A grill's runner gets something else: `grill-server/`, the agent server that holds the grill's session (`src/grill-runtime.ts` uploads it and runs `npm ci` there on the runner's first start), with the same `settings.json` and the grill's skills: `factory-stack`, and `grill-visual` with the `grilling` skill it calls (`GRILL_SKILLS` in `src/grill.ts`). A grill has no task prompt: its session's system prompt (`grillSystemPrompt`) names each of them, has `grill-visual` read by path, and overrides its local-only parts (`GRILLING` in `src/grill-rounds.ts`). Its `turn.mjs` is pure and tested from `test/grill-server.test.ts`; it is plain JavaScript because the runner's Node (20) runs it as it is. See [docs/services.md](../../docs/services.md#grills).
 
 Everything else in `tasks/<task>/` is orchestrator code, and stays on the orchestrator. The tasks, and each prompt's tree, are in [../tasks/README.md](../tasks/README.md).
 
@@ -27,7 +27,7 @@ Everything else in `tasks/<task>/` is orchestrator code, and stays on the orches
 
 Permissions stay on the command line (`--dangerously-skip-permissions` in `src/functions/run-ticket.ts`), and the Playwright MCP server stays in `--mcp-config`, passed only to tasks with `browser: true`: Claude Code doesn't read MCP servers from `settings.json`.
 
-**The prompt is the one place to read a task.** It lists every skill call, in order, always with the Skill tool except for a skill marked `disable-model-invocation`, which it reads by path (see the root `CLAUDE.md`; today `implement`, `improve-codebase-architecture` and `refactor-codebase`), and ends with the run's finish line. No skill tells the agent to go and read another skill, except a wrapper calling the skill it wraps (below). A skill may refer to one the prompt has already called: `factory-evidence` captures as `factory-capture` says, and the prompts call `factory-capture` first. An upstream copy that calls another (like `implement` → `tdd`) is named in the prompt too.
+**The prompt is the one place to read a task.** It lists every skill call, in order, always with the Skill tool except for a skill marked `disable-model-invocation`, which it reads by path (see the root `CLAUDE.md`; today `implement`, `improve-codebase-architecture`, `refactor-codebase` and, in a grill, `grill-visual`), and ends with the run's finish line. No skill tells the agent to go and read another skill, except a wrapper calling the skill it wraps (below). A skill may refer to one the prompt has already called: `factory-evidence` captures as `factory-capture` says, and the prompts call `factory-capture` first. An upstream copy that calls another (like `implement` → `tdd`) is named in the prompt too.
 
 ## Skills
 
@@ -41,9 +41,11 @@ Permissions stay on the command line (`--dangerously-skip-permissions` in `src/f
 | `code-review` | Matt Pocock's, same copy | `implement`, `review` |
 | `improve-codebase-architecture` | Matt Pocock's, copied from `.agents/skills` on 2026-11-20 (`skills-lock.json` has the commit) | `deepen-scan`, `deepen-refute` (only its `HTML-REPORT.md`) |
 | `refactor-codebase` | Oscar's own, copied unchanged from `~/development/.claude/skills` on 2026-12-08, with its `SMELLS.md` and `HTML-REPORT.md`. It has no upstream, so `skills-lock.json` has no entry for it | `refactor-scan` |
+| `grill-visual` | Oscar's own, copied unchanged from `~/development/.claude/skills` on 2026-12-08, with its `REPOS.md` and `template.html`. It has no upstream, so `skills-lock.json` has no entry for it | none: a grill's session |
+| `grilling` | Matt Pocock's, which `grill-visual` calls; copied unchanged from `~/development/.claude/skills` on 2026-12-08 (`skills-lock.json` has the commit) | none: a grill's session |
 | `pr` | Dex Horthy's `show-me`, via `~/development/.claude/skills/pr` (see its `CREDITS.md`) | `implement` |
 
-The `factory-` skills are ours. The others, `refactor-codebase` included, are **read-only copies**: refresh them from source, never edit them. To change how one behaves in a run, say so in the task's prompt, at the step that calls it (as `implement`'s prompt does to run `implement`'s closing `code-review` as a step of its own).
+The `factory-` skills are ours. The others, `refactor-codebase` and `grill-visual` included, are **read-only copies**: refresh them from source, never edit them. To change how one behaves in a run, say so in the task's prompt, at the step that calls it (as `implement`'s prompt does to run `implement`'s closing `code-review` as a step of its own).
 
 ## Wrapping a read-only skill
 

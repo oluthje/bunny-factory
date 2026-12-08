@@ -1,6 +1,6 @@
 // The pure half of the grill's agent server (server.mjs beside it, which does the I/O): what the
-// Agent SDK's messages become on the wire to the orchestrator, and what the session is told about
-// the stack with each of Oscar's messages. No I/O, and the clock is passed in. Plain JavaScript:
+// Agent SDK's messages become on the wire to the orchestrator, what the session is told about
+// the stack with each of Oscar's messages, and which visual rounds a turn's end reports. No I/O, and the clock is passed in. Plain JavaScript:
 // the runner's Node runs it as it is. The orchestrator reads the wire in src/grill-session.ts,
 // which has the events' TypeScript type; test/grill-server.test.ts covers this file.
 
@@ -10,6 +10,7 @@
  *   | { type: "working", tool: string }
  *   | { type: "alive" }
  *   | { type: "session", sessionId: string }
+ *   | { type: "round", round: number }
  *   | { type: "end", ok: boolean, error?: string }} SessionEvent
  */
 
@@ -72,4 +73,30 @@ export function withStackNote(text, stack, now) {
 /** @param {Extract<Stack, { state: "booting" }>} stack @param {number} now */
 function minutesLeft(stack, now) {
   return Math.max(1, Math.ceil((stack.estimateMs - (now - stack.startedAt)) / 60_000));
+}
+
+/** A visual round's questionnaire in the rounds folder: `round-<n>.html`, n from 1. */
+const ROUND_FILE = /^round-([1-9]\d{0,3})\.html$/;
+
+/**
+ * The visual rounds to report to the orchestrator at a turn's end: each questionnaire the session
+ * wrote or rewrote since the last report, by number. `reported` is what was reported before, and
+ * comes back brought up to date; the server keeps it on the runner's disk, so a stop and start
+ * reports nothing twice.
+ * @param {{ name: string, mtimeMs: number, size: number }[]} files the rounds folder's files
+ * @param {Record<string, string>} reported
+ * @returns {{ rounds: number[], reported: Record<string, string> }}
+ */
+export function roundsToReport(files, reported) {
+  const next = { ...reported };
+  const rounds = [];
+  for (const file of files) {
+    const round = ROUND_FILE.exec(file.name)?.[1];
+    if (!round || file.size === 0) continue;
+    const version = `${file.mtimeMs}:${file.size}`;
+    if (next[round] === version) continue;
+    next[round] = version;
+    rounds.push(Number(round));
+  }
+  return { rounds: rounds.sort((a, b) => a - b), reported: next };
 }

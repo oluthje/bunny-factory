@@ -7,6 +7,7 @@
 // A grill is not a run (docs/glossary.md): it has no task and no Inngest function, and its runner
 // outlives every message. This file holds only what the runtime needs; the queue and the rest of a
 // grill's life (approving, rejecting) aren't here yet.
+import { GRILLING } from "./grill-rounds.ts";
 
 /**
  * Where a grill's runner is. `starting`: being created or started. `warm`: started, its agent
@@ -83,6 +84,13 @@ export function runSlots({ maxRuns, runsInFlight, warmGrills }: { maxRuns: numbe
 /** The status under the thread while the session works: thinking, or the tool it started. */
 export const statusFor = (tool: string | null): string => (tool ? `is working (${tool})…` : "is thinking…");
 
+/**
+ * The skills a grill's runner gets (grill-runtime.ts uploads them), each named in the system prompt
+ * below: the reference for the stack on the runner, and `grill-visual` with the `grilling` skill it
+ * calls. Both grill skills are read-only copies (runner-files/README.md).
+ */
+export const GRILL_SKILLS = ["factory-stack", "grill-visual", "grilling"];
+
 export type GrillTicket = { identifier: string; title: string; url: string; description: string };
 
 /** The message that opens a grill's thread in Oscar's DM with the bot (Slack's mrkdwn). */
@@ -108,6 +116,8 @@ You are the Bunny factory's bot, in a grill: a conversation with Oscar about one
 - **The running app.** The Bunny stack boots on this runner after you start. Call the \`factory-stack\` skill before you use it: it has the URLs, the login and \`bunny-stack\`'s commands. A message that arrives while the stack boots, or after it failed, opens with a \`<runner-note>\` saying so, which the runner wrote, not Oscar. Follow it and don't quote it.
 ${linearAccess}
 - **Stops.** The runner is stopped after ${IDLE_MINUTES} minutes with no message, and started again by the next one. The conversation and the files survive that; running processes don't.
+
+${GRILLING}
 
 ## The ticket
 

@@ -71,7 +71,8 @@ export function inDigestHours(now: Date): boolean {
   return !["Sat", "Sun"].includes(part("weekday")) && hour >= DIGEST_HOURS.first && hour <= DIGEST_HOURS.last;
 }
 
-const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+/** Text as Slack's mrkdwn shows it literally. */
+export const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const link = (url: string, label: string) => `<${url}|${escape(label)}>`;
 const ticketLink = (identifier: string) => link(`https://linear.app/${LINEAR_WORKSPACE}/issue/${identifier}`, identifier);
 const prLink = (url: string) => link(url, url.replace("https://github.com/", "").replace("/pull/", "#"));

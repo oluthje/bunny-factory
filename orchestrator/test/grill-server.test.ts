@@ -1,8 +1,8 @@
 // The pure half of the grill's agent server on the runner (runner-files/grill-server/turn.mjs):
-// what the Agent SDK's messages become on the wire to the orchestrator, and what the session is
-// told about the stack with each of Oscar's messages.
+// what the Agent SDK's messages become on the wire to the orchestrator, what the session is told
+// about the stack with each of Oscar's messages, and which visual rounds a turn's end reports.
 import { describe, expect, it } from "vitest";
-import { newTurn, turnStep, withStackNote } from "../runner-files/grill-server/turn.mjs";
+import { newTurn, roundsToReport, turnStep, withStackNote } from "../runner-files/grill-server/turn.mjs";
 
 /** Feeds the SDK's messages in order and gives every wire event they made. */
 function events(messages: object[]) {
@@ -94,5 +94,24 @@ describe("withStackNote", () => {
 
   it("says so when the stack failed to start", () => {
     expect(withStackNote("hi", { state: "failed", exitCode: 1 }, AT)).toContain("failed to start");
+  });
+});
+
+describe("roundsToReport", () => {
+  const file = (name: string, mtimeMs = 1000, size = 2048) => ({ name, mtimeMs, size });
+
+  it("reports each visual round's questionnaire once, in order, and nothing else in the folder", () => {
+    const first = roundsToReport([file("round-2.html"), file("notes.md"), file("round-1.html"), file("round-x.html"), file("round-01.html")], {});
+    expect(first.rounds).toEqual([1, 2]);
+    expect(roundsToReport([file("round-1.html"), file("round-2.html")], first.reported).rounds).toEqual([]);
+  });
+
+  it("reports a round again when the session rewrote it", () => {
+    const { reported } = roundsToReport([file("round-1.html")], {});
+    expect(roundsToReport([file("round-1.html", 5000), file("round-2.html")], reported).rounds).toEqual([1, 2]);
+  });
+
+  it("leaves a file with nothing in it", () => {
+    expect(roundsToReport([file("round-1.html", 1000, 0)], {}).rounds).toEqual([]);
   });
 });
