@@ -4,11 +4,15 @@
 // answers code questions while the stack boots, and knows when it's ready.
 //
 //   GET  /health   { ok, uptimeMs, stack, sessionId, busy }
-//   POST /message  { text } → one JSON event per line (turn.mjs: text, working, alive, round, end)
+//   POST /message  { text } → one JSON event per line (turn.mjs: text, working, alive, round, settled, end)
 //
 // A visual round's questionnaire is a file the session writes, ~/grill/rounds/round-<n>.html. The
 // server reports each new or rewritten one as a `round` event just before the turn's `end`, and
 // the orchestrator copies the file off the runner and hosts it (src/grill-round-host.ts).
+//
+// The session says the grill is settled by writing ~/grill/settled. The server reports it as a
+// `settled` event just before the turn's `end` and removes the file, and the orchestrator posts the
+// Approve, Reject and Keep grilling buttons in the thread (src/grill-decision.ts).
 //
 // The session's transcript is on the runner's disk (~/.claude/projects) and its id in
 // ~/grill/session-id, so a server started after the runner was stopped resumes the same session.
@@ -30,6 +34,8 @@ const BOOT_FILE = path.join(DIR, "stack-boot.json");
 /** Where the session writes each visual round's questionnaire, and which of them were reported. */
 const ROUNDS_DIR = path.join(DIR, "rounds");
 const ROUNDS_REPORTED_FILE = path.join(DIR, "rounds-reported.json");
+/** What the session writes to say the grill is settled; removed once reported. */
+const SETTLED_FILE = path.join(DIR, "settled");
 /**
  * How long the stack is said to need before this runner has booted it once. A placeholder until the
  * cold start is measured (docs/services.md, "Grills"); after the first boot the runner's own last
@@ -176,6 +182,18 @@ function newRounds() {
   }
 }
 
+/** The session's word that the grill is settled, as a wire event, if it gave it since the last report. */
+function newlySettled() {
+  try {
+    if (!fs.existsSync(SETTLED_FILE)) return [];
+    fs.rmSync(SETTLED_FILE);
+    return [{ type: "settled" }];
+  } catch (err) {
+    log(`couldn't look for ${SETTLED_FILE}: ${err?.message ?? err}`);
+    return [];
+  }
+}
+
 // ── HTTP ─────────────────────────────────────────────────────────────────────────────────────
 
 /** Turns run one at a time: a message sent while the session works waits for the turn before it. */
@@ -192,7 +210,7 @@ function onMessage(text, res) {
         const alive = setInterval(() => write({ type: "alive" }), ALIVE_MS);
         listener = (event) => {
           // A round is reported at the turn's end, when its file is whole.
-          if (event.type === "end") for (const round of newRounds()) write(round);
+          if (event.type === "end") for (const found of [...newRounds(), ...(event.ok ? newlySettled() : [])]) write(found);
           write(event);
           if (event.type !== "end") return;
           clearInterval(alive);

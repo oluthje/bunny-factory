@@ -285,7 +285,7 @@ pause "Verified, message.im added and saved?"
 
 # ── 7 ────────────────────────────────────────────────────────────────────
 stage "Slack: the buttons URL"
-say "Clicks on the bot's buttons go to the same URL. The orchestrator ignores them until grills use them."
+say "Clicks on the bot's buttons (Approve, Reject and Keep grilling under a settled grill) go to the same URL."
 step "Sidebar → Interactivity & Shortcuts → turn on Interactivity."
 step "Request URL: paste the same URL."
 printf '\n      %s%s%s\n\n' "$BOLD" "$EVENTS_URL" "$RESET"

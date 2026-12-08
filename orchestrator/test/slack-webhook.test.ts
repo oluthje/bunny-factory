@@ -14,7 +14,8 @@ vi.mock("../src/slack.ts", () => ({ postMessage }));
 /** One grill is open, in the thread under 9.9. */
 const onGrillMessage = vi.fn(async (_message: object) => {});
 vi.mock("../src/grill-runtime.ts", () => ({ grillOf: (_channel: string, threadTs: string) => (threadTs === "9.9" ? "grill-1" : null) }));
-vi.mock("../src/grill-queue.ts", () => ({ onGrillMessage }));
+const onGrillButton = vi.fn(async (_click: object) => {});
+vi.mock("../src/grill-queue.ts", () => ({ onGrillMessage, onGrillButton }));
 
 const { HELP, receiveSlack, slackWebhookHandler } = await import("../src/slack-webhook.ts");
 
@@ -46,6 +47,18 @@ describe("receiveSlack", () => {
     await answer.after();
     expect(onGrillMessage).toHaveBeenCalledExactlyOnceWith({ kind: "grill message", grill: "grill-1", channel: "D1", ts: "10.1", threadTs: "9.9", text: "why is this a smell?" });
     expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it("acks Oscar's click on a grill's button, then hands it to the grill", async () => {
+    const payload = { type: "block_actions", user: { id: OSCAR }, channel: { id: "D1" }, message: { ts: "10.2" }, actions: [{ block_id: "grill-decision", action_id: "reject", value: "grill-1" }] };
+    const body = `payload=${encodeURIComponent(JSON.stringify(payload))}`;
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = `v0=${crypto.createHmac("sha256", SECRET).update(`v0:${timestamp}:${body}`).digest("hex")}`;
+    const answer = receiveSlack({ body, headers: { "x-slack-request-timestamp": timestamp, "x-slack-signature": signature } });
+    expect(answer).toMatchObject({ status: 200, body: "" });
+    expect(onGrillButton).not.toHaveBeenCalled();
+    await answer.after();
+    expect(onGrillButton).toHaveBeenCalledExactlyOnceWith({ kind: "grill button", grill: "grill-1", action: "reject", channel: "D1", messageTs: "10.2" });
   });
 
   it("sends no reply to another user, a bad signature, a retry or a message in a thread no grill has", async () => {

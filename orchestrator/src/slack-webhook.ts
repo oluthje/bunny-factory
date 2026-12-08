@@ -1,12 +1,13 @@
-// The endpoint Slack's Events API calls, at /webhooks/slack on the orchestrator's HTTP server
+// The endpoint Slack's Events API and its interactivity call, at /webhooks/slack on the orchestrator's HTTP server
 // (server.ts), next to Linear's (linear-webhook.ts). Slack wants an answer within 3 s and sends the
 // delivery again otherwise, so the endpoint answers first and acts on the event afterwards.
 // slack-inbound.ts decides what a request means; slack.ts makes the calls to Slack, and
-// grill-queue.ts takes a message in a grill's thread to the grill: to its session, or, for "skip",
-// to the back of the queue.
+// grill-queue.ts takes a message in a grill's thread to the grill (to its session, or, for "skip",
+// to the back of the queue) and a click on a settled grill's button to its lifecycle. Slack's
+// interactivity posts the clicks to this same URL (scripts/slack-bot-setup.sh sets both).
 import type http from "node:http";
 import { config } from "./config.ts";
-import { onGrillMessage } from "./grill-queue.ts";
+import { onGrillButton, onGrillMessage } from "./grill-queue.ts";
 import { grillOf } from "./grill-runtime.ts";
 import { slackInbound, type SlackDm, type SlackRequest } from "./slack-inbound.ts";
 import { postMessage } from "./slack.ts";
@@ -35,6 +36,9 @@ export function receiveSlack(request: SlackRequest): SlackAnswer {
     case "grill message":
       // The reply takes as long as the session does: the endpoint has answered Slack long before.
       return { status: 200, body: "", after: () => onGrillMessage(inbound) };
+    case "grill button":
+      // An empty 200 leaves the message as it is; `onGrillButton` replaces the buttons itself.
+      return { status: 200, body: "", after: () => onGrillButton(inbound).catch((err) => console.warn(`Couldn't handle a grill's button: ${(err as Error).message}`)) };
   }
 }
 

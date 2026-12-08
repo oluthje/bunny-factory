@@ -11,6 +11,7 @@
  *   | { type: "alive" }
  *   | { type: "session", sessionId: string }
  *   | { type: "round", round: number }
+ *   | { type: "settled" }
  *   | { type: "end", ok: boolean, error?: string }} SessionEvent
  */
 

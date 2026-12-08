@@ -77,7 +77,7 @@ describe("grillSystemPrompt", () => {
 
   it("names every skill a grill's runner gets, and each is there to ship", () => {
     const prompt = grillSystemPrompt({ ticket, linear: true });
-    expect(GRILL_SKILLS).toEqual(["factory-stack", "grill-visual", "grilling"]);
+    expect(GRILL_SKILLS).toEqual(["factory-stack", "grill-visual", "grilling", "to-spec", "to-tickets"]);
     for (const skill of GRILL_SKILLS) {
       expect(prompt, skill).toContain(`\`${skill}\``);
       expect(fs.existsSync(path.join(SKILLS_DIR, skill, "SKILL.md")), skill).toBe(true);

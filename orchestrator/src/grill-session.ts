@@ -16,6 +16,8 @@ export type SessionEvent =
   | { type: "alive" }
   /** The session wrote, or rewrote, visual round `round`'s questionnaire on the runner (grill-rounds.ts, `roundFile`). Sent just before `end`. */
   | { type: "round"; round: number }
+  /** The session said the grill is settled, by writing ~/grill/settled (grill-decision.ts, `SETTLING`). Sent just before `end`. */
+  | { type: "settled" }
   /** The turn is over. Not `ok`: it failed, and `error` says how. */
   | { type: "end"; ok: boolean; error?: string };
 
@@ -27,7 +29,7 @@ export type Health = { ok: true; uptimeMs: number; stack: Stack; sessionId: stri
 /** Where the server is: Daytona's preview URL for its port, and the token a request to it carries. */
 export type Connection = { url: string; token: string };
 
-const EVENT_TYPES: readonly string[] = ["text", "working", "alive", "round", "end"];
+const EVENT_TYPES: readonly string[] = ["text", "working", "alive", "round", "settled", "end"];
 
 /** The events in `chunk`, after what an earlier chunk left unfinished (`rest`), and what this one leaves. */
 export function sessionEvents(rest: string, chunk: string): { events: SessionEvent[]; rest: string } {
