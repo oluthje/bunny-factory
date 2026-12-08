@@ -16,7 +16,10 @@
 //        ├─ Reject ──▶ rejected               once the ticket is cancelled; the runner is deleted
 //        └─ the ticket is closed or unlabelled outside Slack ─▶ done
 //
-// Whatever ends the active grill promotes the next one. Its neighbours: grill-queue.ts applies a
+// Whatever ends the active grill promotes the next one. Two states have someone at work, who
+// reports the end: `starting` (the runner's start) and `approving` (the approve sequence). When
+// the orchestrator restarts under either, nobody reports, so the next one picks the grill up
+// (`leftBehind`, `orchestrator restarted`). Its neighbours: grill-queue.ts applies a
 // step (saves the state, does the actions) and keeps the queue in step with Linear;
 // grill-runtime.ts is the runner and the session on it; grill.ts has what the session and Oscar
 // are told.
@@ -56,7 +59,12 @@ export type GrillEvent =
   /** The runner didn't start, or was found stopped. */
   | { kind: "runner exited" }
   /** The ticket was closed, or lost `oscar-factory:grill`, outside Slack (`queueChanges`). */
-  | { kind: "ticket closed" };
+  | { kind: "ticket closed" }
+  /**
+   * The orchestrator that was starting the grill's runner or running its approve sequence is gone
+   * (`leftBehind`): nobody will report the end of either. `thread` says whether the grill has its thread.
+   */
+  | { kind: "orchestrator restarted"; thread: boolean };
 
 export type GrillAction =
   /** Open the grill's thread with the ticket's report card, or say the grill is back in the thread it has. */
@@ -129,9 +137,10 @@ export function grillStep(state: GrillState, event: GrillEvent): GrillStep {
   }
 
   if (state === "approving") {
-    if (event.kind === "approve finished") {
-      return event.ok ? { state: "done", actions: [{ do: "delete-runner" }, { do: "promote-next" }] } : { state: "warm", actions: [{ do: "unapprove" }, { do: "post", text: APPROVE_FAILED }, { do: "offer" }] };
-    }
+    const failed: GrillStep = { state: "warm", actions: [{ do: "unapprove" }, { do: "post", text: APPROVE_FAILED }, { do: "offer" }] };
+    if (event.kind === "approve finished") return event.ok ? { state: "done", actions: [{ do: "delete-runner" }, { do: "promote-next" }] } : failed;
+    // Its sequence never ends, and it would hold the place for good.
+    if (event.kind === "orchestrator restarted") return failed;
     if (event.kind === "message") return { state, actions: [{ do: "post", text: APPROVING }] };
     // Not `ticket closed` either: the approve sequence takes the grill label off itself.
     return same;
@@ -157,10 +166,24 @@ export function grillStep(state: GrillState, event: GrillEvent): GrillStep {
       return { state: "stopped", actions: [] };
     case "ticket closed":
       return { state: "done", actions: [{ do: "delete-runner" }, { do: "post", text: TICKET_CLOSED }, { do: "promote-next" }] };
+    case "orchestrator restarted":
+      // The start goes on where it was cut off: with no thread yet, from the promotion's first action.
+      return state === "starting" ? { state, actions: [...(event.thread ? [] : [{ do: "open-thread" } as const]), { do: "start-runner" }] } : same;
     case "promoted":
     case "approve finished":
       return same;
   }
+}
+
+/**
+ * Whether the grill was left mid-step by an orchestrator that is gone: it has been `starting` or
+ * `approving` since before this one started (`startedAt`), and only the orchestrator's server moves
+ * a grill there. It is due an `orchestrator restarted`. `stateAt` is when the grill entered its
+ * state, and is empty on a row older than that record.
+ */
+export function leftBehind(grill: { state: GrillState; stateAt: string }, startedAt: string): boolean {
+  if (grill.state !== "starting" && grill.state !== "approving") return false;
+  return !(Date.parse(grill.stateAt) >= Date.parse(startedAt));
 }
 
 const byQueuedAt = (a: { queuedAt: string }, b: { queuedAt: string }) => (a.queuedAt < b.queuedAt ? -1 : a.queuedAt > b.queuedAt ? 1 : 0);

@@ -9,6 +9,8 @@ process.env.FACTORY_POLL = "on";
 process.env.SLACK_OSCAR_USER_ID = "U0OSCAR";
 process.env.SLACK_BOT_TOKEN = "xoxb-test";
 process.env.GRILL_LINEAR_SECRET = "grill-linear-key";
+// Before the orchestrator's modules load: this is when this orchestrator started.
+vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-07T09:00:00Z") });
 
 type Labelled = { id: string; identifier: string; title: string; url: string; description: string; createdAt: string };
 const ticket = (n: number, createdAt: string): Labelled => ({ id: `t${n}`, identifier: `REC-${n}`, title: `Candidate ${n}`, url: `https://linear.app/bunnyinc/issue/REC-${n}`, description: "The report card.", createdAt });
@@ -39,6 +41,8 @@ vi.mock("../src/slack.ts", () => ({ replaceMessage: async (channel: string, ts: 
 
 /** Linear refuses to cancel a ticket. */
 let linearDown = false;
+/** What else happens while a runner starts: nothing, until a test says. */
+let whileStarting: () => Promise<void> = async () => {};
 /** The ticket Linear refuses to label, by its identifier. */
 let refused: string | null = null;
 /** What the runner, the thread and the ticket were asked to do, as `<action> <ticket>`. */
@@ -56,6 +60,7 @@ vi.mock("../src/grill-runtime.ts", async () => {
     },
     startRunner: async (grill: Row) => {
       did.push(`start-runner ${grill.ticketIdentifier}`);
+      await whileStarting();
       moveGrill(grill.id, "starting", "warm");
     },
     stopRunner: async (grill: Row) => void did.push(`stop-runner ${grill.ticketIdentifier}`),
@@ -69,7 +74,7 @@ vi.mock("../src/grill-runtime.ts", async () => {
   };
 });
 
-const { openGrillInThread, openGrills, unsentNotifications } = await import("../src/db/index.ts");
+const { moveGrill, openGrillInThread, openGrills, promoteGrill, recordGrill, unsentNotifications } = await import("../src/db/index.ts");
 const { buildDigest } = await import("../src/digest.ts");
 const { grillQueueLines } = await import("../src/grill-lifecycle.ts");
 const { onGrillButton, onGrillMessage, syncGrillQueue } = await import("../src/grill-queue.ts");
@@ -81,6 +86,13 @@ const say = (identifier: string, text: string) =>
 
 const click = (grill: string, action: "approve" | "reject" | "keep-grilling") => onGrillButton({ kind: "grill button", grill, action, channel: "D1", messageTs: "7.7" });
 const grillFor = (identifier: string) => openGrillInThread("D1", `thread-${identifier}`)!.id;
+/** Moves a grill as an orchestrator that has since gone did: before this one started. */
+const byAGoneOrchestrator = (move: () => void) => {
+  const now = Date.now();
+  vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
+  move();
+  vi.setSystemTime(now);
+};
 /** Checks what was done against how each should start: a prompt to the session is long. */
 const expectDid = (starts: string[]) => {
   expect(did.map((d, i) => (starts[i] !== undefined && d.startsWith(starts[i]!) ? starts[i] : d))).toEqual(starts);
@@ -91,7 +103,6 @@ describe("the grill queue", () => {
   beforeEach(() => void (did.length = 0));
 
   it("grills the ticket filed first, and queues the other: one thread at a time", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-07T09:00:00Z") });
     labelled = [ticket(2, "2026-12-02T10:00:00.000Z"), ticket(1, "2026-12-01T10:00:00.000Z")];
     expect(await syncGrillQueue()).toEqual({ queued: ["REC-1", "REC-2"], ended: [], promoted: "REC-1", reminded: [] });
     expect(did).toEqual(["open-thread REC-1", "start-runner REC-1"]);
@@ -263,6 +274,56 @@ describe("the grill queue", () => {
     expect(did).toEqual(["buttons D1 7.7 become: :x: *Rejected*", "cancel-ticket REC-4", "delete-runner REC-4", expect.stringContaining("post REC-4: _Rejected"), "open-thread REC-5", "start-runner REC-5"]);
     expect(getGrill(id)!.state).toBe("rejected");
     expect(states()).toEqual({ "REC-5": "warm" });
+  });
+
+  it("approves a grill whose runner was stopped, though the queue syncs while the runner starts: one sequence, and the grill ends", async () => {
+    const id = grillFor("REC-5");
+    moveGrill(id, "warm", "stopped");
+    session = (text) => {
+      if (text.includes("to-spec")) labelled = labelled.map((t) => ({ ...t, description: "## Problem Statement\n\nThe exporter is two modules." }));
+      if (text.includes("to-tickets")) children.t5 = [child(51, [])];
+      return true;
+    };
+    whileStarting = async () => void (await syncGrillQueue());
+    await click(id, "approve");
+    whileStarting = async () => {};
+    expectDid([
+      "buttons D1 7.7 become: :white_check_mark: *Approved*",
+      "start-runner REC-5",
+      "forward REC-5: <runner-note>Oscar clicked Approve. Write the spec n",
+      "labels REC-5: +oscar-factory:bulk,oscar-factory:skip-review -oscar-factory:grill",
+      "forward REC-5: <runner-note>The spec is in REC-5, which the factory",
+      "labels REC-51: +oscar-factory:implement -",
+      "post REC-5: :white_check_mark: *Approved.* The spec is in <https:/",
+      "delete-runner REC-5",
+    ]);
+    expect(getGrill(id)!.state).toBe("done");
+    labelled = [];
+  });
+
+  it("opens the thread and starts the runner of a grill an orchestrator that is gone had promoted but opened no thread for, and keeps the queue behind it", async () => {
+    labelled = [ticket(7, "2026-12-09T10:10:00.000Z"), ticket(6, "2026-12-09T10:00:00.000Z")];
+    const left = recordGrill({ ticketId: "t6", ticketIdentifier: "REC-6", ticketTitle: "Candidate 6", queuedAt: "2026-12-09T10:00:00.000Z" });
+    byAGoneOrchestrator(() => promoteGrill(left.id));
+    expect(await syncGrillQueue()).toEqual({ queued: ["REC-7"], ended: [], promoted: null, reminded: [] });
+    expect(did).toEqual(["open-thread REC-6", "start-runner REC-6"]);
+    expect(states()).toEqual({ "REC-6": "warm", "REC-7": "queued" });
+  });
+
+  it("starts the runner of a grill left starting in its thread by an orchestrator that is gone, and opens no second thread", async () => {
+    const id = grillFor("REC-6");
+    byAGoneOrchestrator(() => void (moveGrill(id, "warm", "stopped"), moveGrill(id, "stopped", "starting")));
+    await syncGrillQueue();
+    expect(did).toEqual(["start-runner REC-6"]);
+    expect(states()).toEqual({ "REC-6": "warm", "REC-7": "queued" });
+  });
+
+  it("takes back an approve sequence an orchestrator that is gone was running, and offers the buttons again", async () => {
+    const id = grillFor("REC-6");
+    byAGoneOrchestrator(() => moveGrill(id, "warm", "approving"));
+    await syncGrillQueue();
+    expectDid(["labels REC-6: +oscar-factory:grill -oscar-factory:bulk,oscar-factory:skip-review", "post REC-6: :warning: The spec and the tickets weren't finished. T", "offer REC-6"]);
+    expect(states()).toEqual({ "REC-6": "warm", "REC-7": "queued" });
   });
 
   it("does nothing on a click that comes after the grill ended, but says so where the buttons were", async () => {

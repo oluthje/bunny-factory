@@ -86,6 +86,12 @@ export const grills = sqliteTable("grills", {
   /** The ticket's title when the grill was queued, for the digest. */
   ticketTitle: text("ticket_title").notNull().default(""),
   state: text("state").$type<GrillState>().notNull(),
+  /**
+   * When the grill entered its state, or when an orchestrator last took over the step it was left
+   * in: a grill mid-step since before the orchestrator started was left by one that is gone
+   * (`leftBehind`, src/grill-lifecycle.ts). Empty on a row older than this column.
+   */
+  stateAt: text("state_at").notNull().default(""),
   /** Its place in the queue, oldest first: when its ticket was filed, or when the grill was last skipped. */
   queuedAt: text("queued_at").notNull(),
   /** The DM channel and the thread's first message: together they name the thread. Null until the grill is first promoted. */

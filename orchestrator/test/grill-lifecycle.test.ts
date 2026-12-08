@@ -1,7 +1,7 @@
 // A grill's lifecycle (src/grill-lifecycle.ts): a state plus an event give the next state and the
 // actions to take, and the queue gives which grill is up next.
 import { describe, expect, it } from "vitest";
-import { grillQueueLines, grillStep, idleGrills, leftoverGrillSandboxes, nextUp, queueChanges, queueMayChange, reminderDue, WAKING, type GrillEvent, type GrillState } from "../src/grill-lifecycle.ts";
+import { grillQueueLines, grillStep, idleGrills, leftBehind, leftoverGrillSandboxes, nextUp, queueChanges, queueMayChange, reminderDue, WAKING, type GrillEvent, type GrillState } from "../src/grill-lifecycle.ts";
 
 const AT = Date.parse("2026-12-08T12:00:00Z");
 const minutesAgo = (n: number) => new Date(AT - n * 60_000).toISOString();
@@ -24,6 +24,7 @@ const EVENTS: GrillEvent[] = [
   { kind: "runner started" },
   { kind: "runner exited" },
   { kind: "ticket closed" },
+  { kind: "orchestrator restarted", thread: true },
 ];
 
 describe("grillStep: the queue", () => {
@@ -197,6 +198,50 @@ describe("grillStep: a ticket closed or unlabelled outside Slack", () => {
 
   it("leaves a grill being approved: the approve sequence takes the label off itself", () => {
     expect(grillStep("approving", { kind: "ticket closed" })).toEqual({ state: "approving", actions: [] });
+  });
+});
+
+describe("grillStep: a grill left mid-step by an orchestrator that is gone", () => {
+  it("opens the thread and starts the runner of a grill left starting with no thread, as its promotion would have", () => {
+    expect(grillStep("starting", { kind: "orchestrator restarted", thread: false })).toEqual({ state: "starting", actions: [{ do: "open-thread" }, { do: "start-runner" }] });
+  });
+
+  it("starts the runner of a grill left starting in its thread, and opens no second thread", () => {
+    expect(grillStep("starting", { kind: "orchestrator restarted", thread: true })).toEqual({ state: "starting", actions: [{ do: "start-runner" }] });
+  });
+
+  it("takes back the approve sequence nobody is running, goes back to the grill and offers the buttons again", () => {
+    const step = grillStep("approving", { kind: "orchestrator restarted", thread: true });
+    expect(step.state).toBe("warm");
+    expect(step.actions.map((a) => a.do)).toEqual(["unapprove", "post", "offer"]);
+  });
+
+  it("leaves every grill that wasn't mid-step", () => {
+    for (const state of ["queued", "warm", "stopped", "done", "rejected"] as const) expect(grillStep(state, { kind: "orchestrator restarted", thread: true }), state).toEqual({ state, actions: [] });
+  });
+});
+
+describe("leftBehind", () => {
+  const STARTED = minutesAgo(30);
+  const grill = (state: GrillState, stateAt: string) => ({ state, stateAt });
+
+  it("is true for a grill starting or approving since before this orchestrator started: whoever was at it is gone", () => {
+    for (const state of ["starting", "approving"] as const) expect(leftBehind(grill(state, minutesAgo(31)), STARTED), state).toBe(true);
+  });
+
+  it("is false for a grill this orchestrator moved there itself, however long ago", () => {
+    for (const state of ["starting", "approving"] as const) {
+      expect(leftBehind(grill(state, STARTED), STARTED), state).toBe(false);
+      expect(leftBehind(grill(state, minutesAgo(29)), STARTED), state).toBe(false);
+    }
+  });
+
+  it("is false for a grill nobody is in the middle of", () => {
+    for (const state of ["queued", "warm", "stopped", "done", "rejected"] as const) expect(leftBehind(grill(state, daysAgo(3)), STARTED), state).toBe(false);
+  });
+
+  it("is true for a grill mid-step whose row is older than the record of when it got there", () => {
+    expect(leftBehind(grill("starting", ""), STARTED)).toBe(true);
   });
 });
 
