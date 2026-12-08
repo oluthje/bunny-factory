@@ -36,6 +36,9 @@ bunny-stack cucumber features/quotes.feature:42   # integration-tests against th
 bunny-stack down
 ```
 
+`pdftotext` (`poppler-utils`) is installed, to read the numbers in a PDF the api renders:
+`pdftotext -layout invoice.pdf -`.
+
 Browse at `https://bunny.bunny.internal/app` and `/portal`. Mail is at `http://127.0.0.1:8025`.
 The team's `bunny.internal` dev cert, taken from the kong repo, is trusted system-wide. For
 Playwright, either pass `ignoreHTTPSErrors: true` or add the cert to Chromium's NSS store.
@@ -52,10 +55,15 @@ These files copy settings from the team's setup. When those change, update them:
 - `Dockerfile` pins Playwright, and with it the Chromium build: chromedriver is fetched to match it.
   Bumping `PLAYWRIGHT_VERSION` moves the browser for every run, so try a run before rolling out.
 - `Dockerfile` copies the PrinceXML major version and font packages from `api/Dockerfile`.
+- `stack/queue.yml` consumes every queue `api/config/queue.yml` consumes (`chat`, `default`,
+  `solid_queue_recurring`, `documents_check`, `usage`). A queue no worker consumes takes jobs and
+  never runs them.
 
 ## Differences from the standard stack
-- All job queues share one worker thread. A chat turn can wait behind a batch job that is
-  already running.
+- Job queues share two worker threads in the one process. `chat`, `default`,
+  `solid_queue_recurring` and `documents_check` share one, so a chat turn can wait behind a batch
+  job that is already running. `usage` has the other, because `Jobs::UsageEvents::DrainJob` runs
+  for a minute at a time. The queues are the ones `api/config/queue.yml` consumes.
 - Puma runs one process. To change that, set `WEB_CONCURRENCY=2` in `~/bunny/stack.env`.
 - kong's `/login`, `/widget`, `/bi` (metabase), `/packs`/`/assets` (admin) and `/plugins/zoom/`
   routes return 502. Those services aren't in the stack. Login itself works: it lives in app at `/app/login`.

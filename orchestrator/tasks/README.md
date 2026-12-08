@@ -25,7 +25,7 @@ The chain: `explore` (easy call) → `implement` (pushed commits) → `fix-ci` (
 
 `refactor-scan` sits before it: on its clock it files a ticket for each of a scan's strongest findings, at most 3, each a candidate labelled `oscar-factory:grill`, which waits for its grill with Oscar.
 
-The QA tasks stand apart: they test a branch and change no code. A `qa-plan` run waits on Oscar; a `qa` run files its defects as Bug tickets and waits on no one (design: [docs/qa-design.md](../../docs/qa-design.md)). `qa-plan` proposes QA scopes → Oscar accepts → each is filed as a `qa` sub-ticket, and the `qa` runs go in parallel. Oscar can also file a `qa` ticket by hand.
+The QA tasks stand apart: they test a branch and change no code. A `qa-plan` run waits on Oscar; a `qa` run files its defects as Bug tickets and waits on no one (design: [docs/qa-design.md](../../docs/qa-design.md)). `qa-plan` proposes QA scopes → Oscar accepts → each is filed as a `qa` sub-ticket, and the `qa` runs go in parallel. Oscar can also file a `qa` ticket by hand. A `hunt` tests `main` instead of a branch: it takes one invariant and tries to break it (design: [docs/hunt-design.md](../../docs/hunt-design.md)).
 
 ### `implement`
 
@@ -335,6 +335,57 @@ qa's follow-up               not a file: when Bug tickets were created since the
 ```
 
 An `implement` run that creates gets Oscar's ticket comments, which refine the ticket, and the latest findings if there are any, as context, not the spec. Comments after the findings answer their open questions. An update's feedback skips them, as it skips every factory comment.
+
+### `hunt`
+
+Starts from: the `oscar-factory:hunt` label, on a ticket Oscar files by hand whose description names one invariant in an `**Invariant:** <id>` line (`invariants.ts`), from `hunt/invariants.md`.
+
+Ends with: findings and evidence, and no commits. The factory uploads the evidence the structured pass names. Before it files anything, when Bug tickets were created since the run started (two hunts, or a hunt and a `qa`, can run at once), `qa`'s follow-up pass (`qa/parallel.ts`, `Prepared.followUp`) asks once, in a fresh session given the findings, whether each defect it would file is one of them; a match is commented on, not filed. Then, each call in a step of its own so a replay files nothing twice (`ticket.ts` renders each):
+- **A new defect** is a Bug ticket in the factory's team: unassigned, priority Urgent for Critical and High for Core, labelled `Bug` plus the labels the structured pass chose from the label rules, no factory label (Oscar gates the fix with `oscar-factory:implement`), and related to the hunt ticket, not a sub-ticket. Its title is the defect's, which states the wrong numbers. Its body: the summary, a `**Found by:**` line (the hunt ticket, the invariant, the commits tested), tier and area, Steps, Expected with its source, Actual, the numbers that disagree, its pictures, the evidence a file per line, Where, Reproduced, "Reproduced under account fast forward" when that is how it was reached, and the agent's notes folded.
+- **A match to a Bug ticket done in the last 60 days** is a regression: a new ticket titled `Regression: …`, naming the done one in its body and related to it.
+- **A match to an open Bug ticket, or to one filed meanwhile,** is a comment on it, "Reproduced on" the commits tested, with the tier, Actual, the numbers and the fresh evidence, and the ticket is related to the hunt ticket.
+- **An open known defect whose flow passed** gets "No longer reproduces on", with the flow, what happened instead and the passing evidence, and is related to the hunt ticket. Nothing is closed.
+
+Then the summary comment on the hunt ticket (`report.ts` `renderSummary`, untagged: nothing reads it back): a head counting the flows by result, the tickets filed, the known ones that still reproduce, the nitpicks and the open questions; a row per flow with its class, its result and its evidence or ticket; each defect linked to its ticket; the known defects that reproduced or no longer do; the nitpicks; the open questions; **Needs a human**; and the commits tested. A run that succeeds ends done: the tickets are its result. With any open question it waits on Oscar. A timed-out run with readable results files and posts them too, and waits on Oscar. When the follow-up pass fails, every defect is filed anyway and the report says they may duplicate another run's. A run without readable results files nothing, posts its findings folded, and waits on Oscar.
+
+Before any runner, `prepare` reads `invariants.md` and looks up the ticket's invariant: no `**Invariant:**` line, or an id the list doesn't have, ends the run there with the ids listed (a `Stop`), and so does a list that doesn't parse. Then it gathers, as `qa` does and from `qa`'s pure modules:
+- the known defects (`qa/defects.ts`), sent to the runner as `~/run/known-defects.md`, with their count in the prompt.
+- the label rules (`qa/bug-labels.ts`), in the prompt and as `~/run/label-rules.md` for the structured pass.
+- the runner gaps, from `factory-stack`'s "Runner gaps" section.
+
+It gets the stack and the browser, `branch: "none"` on `main`, and 60 minutes.
+
+```
+hunt/prompt.md               the ticket, the invariant (renderInvariant), how many known defects there are
+                             (their descriptions in ~/run/known-defects.md), the label rules, the runner gaps
+├── 1. factory-rules
+├── 2. factory-stack
+├── 3. factory-qa-risk              the bar: tiers, the three rules, the classes where money breaks
+├── 4. factory-capture
+│   hunt/invariants.md           the invariant list, uploaded to ~/run/invariants.md: the invariant's prose
+│                                   and the open questions; `docs:` sources are in ~/bunny/docs
+├── 5. plan the flows               a baseline, then at least one variation per class the invariant lists
+├── 6. set up                       seeded data, Simple Tax, fixed-rate currencies, Manual Payment or DemoPay
+├── 7. run each flow                consistency across surfaces and the run's own arithmetic; documents on
+│                                   the API, the portal and the PDF (pdftotext); formattedQuote last; time
+│                                   only by accountFastForward, then Jobs::RevenueMovements::CronJob
+├── 8–9. failures, known defects    graded by the bar: a defect reproduced, its Expected sourced, its numbers,
+│                                   matched against known defects, labelled; a nitpick a line and a screenshot;
+│                                   a judgment an open question
+├── 10. the findings                fixed headings: Flows / Defects / Known defects checked again / Nitpicks /
+│                                   Open questions / Needs a human / Decisions (and Gaps)
+└── Finish line                     findings written, every evidence file there, clean git status
+
+hunt/extract.md              not called by the agent: the factory starts a fresh session with it, the
+                             findings and the label rules (`Pass.fresh`) under `claude --json-schema` for
+                             `{ flows, defects, nitpicks, openQuestions, needsHuman }`, checked again with the
+                             same zod schema (`result.ts`), which has no source kind for a judgment and also
+                             wants each flow's result and its fields to agree, every known reference to be one
+                             the run was given and checked once, and each defect that would get a ticket to have
+                             labels that fit the rules, retried up to 2 times.
+hunt's follow-up             not a file: qa's (`qa/parallel.ts`), asked the same way when Bug tickets were
+                             created since the run started.
+```
 
 ## Adding a task
 

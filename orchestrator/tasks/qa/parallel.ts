@@ -1,4 +1,4 @@
-// qa's follow-up pass (`Prepared.followUp`): parallel QA scopes can't see each other's defects, so
+// qa's follow-up pass (`Prepared.followUp`), which hunt uses too: parallel runs can't see each other's defects, so
 // before filing, the factory lists the Bug tickets created since this run started and, when there are
 // any, asks the same session once whether each defect it would file is one of them. A match becomes a
 // comment on that ticket instead of a ticket of its own. The zod schema is the one place the answer's
@@ -25,8 +25,8 @@ export type SameAs = z.infer<typeof sameAsSchema>;
 
 export const sameAsJsonSchema = (): string => toCliJsonSchema(sameAsSchema);
 
-/** A defect asked about: its position in `defects`, from 1. */
-export type Asked = { number: number; defect: Defect };
+/** A defect asked about: its position in `defects`, from 1, and what the question shows of it, which a hunt's defect has too. */
+export type Asked = { number: number; defect: Pick<Defect, "title" | "steps" | "expected" | "actual"> };
 
 /** The question: the tickets filed meanwhile, then each defect the run would file. A fresh session gets the findings after it. */
 export function sameAsPrompt(asked: readonly Asked[], filed: readonly BugTicket[]): string {
@@ -35,7 +35,7 @@ export function sameAsPrompt(asked: readonly Asked[], filed: readonly BugTicket[
     [`### ${number}. ${d.title}`, "", ...d.steps.map((s, i) => `${i + 1}. ${s}`), "", `**Expected:** ${d.expected}`, `**Actual:** ${d.actual}`].join("\n"),
   );
   return [
-    "While a qa run walked its QA scope, other runs filed these Bug tickets:",
+    "While this run went on, other runs filed these Bug tickets:",
     "",
     tickets.join("\n\n"),
     "",
