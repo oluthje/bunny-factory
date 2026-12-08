@@ -1,0 +1,5 @@
+interface:
+  display_name: "Refactor Codebase"
+  short_description: "Find code smells in hotspots, report fixes"
+policy:
+  allow_implicit_invocation: false

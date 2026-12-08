@@ -34,10 +34,11 @@ export const config = {
   /** The time zone clock triggers fire in, and the one a ticket the factory files is dated in. */
   timeZone: process.env.FACTORY_TZ ?? "America/Los_Angeles",
   /**
-   * When the clock files a deepen-scan ticket: a five-field cron in `timeZone`, such as
-   * `0 7 * * 1,4`. Unset, the clock is off and only `fac deepen` files one.
+   * When the clock files a refactor-scan ticket: a five-field cron in `timeZone`, such as
+   * `0 7 * * 1,4`. Unset, the clock is off and only `fac refactor` files one. refactor-scan took
+   * the clock over from deepen-scan, so the cron set under the old name still counts.
    */
-  deepenScanCron: process.env.FACTORY_DEEPEN_SCAN_CRON?.trim() || null,
+  refactorScanCron: (process.env.FACTORY_REFACTOR_SCAN_CRON ?? process.env.FACTORY_DEEPEN_SCAN_CRON)?.trim() || null,
 
   snapshot: () => required("FACTORY_SNAPSHOT"),
   claudeSecret: process.env.CLAUDE_SECRET ?? "claude-oauth-token",
