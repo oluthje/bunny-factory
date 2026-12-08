@@ -19,6 +19,7 @@ const EVENTS: GrillEvent[] = [
   { kind: "button", action: "reject" },
   { kind: "button", action: "keep-grilling" },
   { kind: "approve finished", ok: true },
+  { kind: "reject finished", ok: true },
   { kind: "idle timeout" },
   { kind: "runner started" },
   { kind: "runner exited" },
@@ -147,11 +148,26 @@ describe("grillStep: approve", () => {
 });
 
 describe("grillStep: reject and keep grilling", () => {
-  it("cancels the ticket, deletes the runner and promotes the next when Oscar rejects", () => {
+  it("cancels the ticket first when Oscar rejects, and keeps the grill open until that's done: an open labelled ticket with no grill would be queued again", () => {
+    for (const state of ACTIVE) expect(grillStep(state, { kind: "button", action: "reject" }), state).toEqual({ state, actions: [{ do: "cancel-ticket" }] });
+  });
+
+  it("ends the grill, deletes the runner and promotes the next once the ticket is cancelled", () => {
     for (const state of ACTIVE) {
-      expect(grillStep(state, { kind: "button", action: "reject" }).state, state).toBe("rejected");
-      expect(does(state, { kind: "button", action: "reject" }), state).toEqual(["delete-runner", "cancel-ticket", "post", "promote-next"]);
+      expect(grillStep(state, { kind: "reject finished", ok: true }).state, state).toBe("rejected");
+      expect(does(state, { kind: "reject finished", ok: true }), state).toEqual(["delete-runner", "post", "promote-next"]);
     }
+  });
+
+  it("stays open, says so and offers the buttons again, when the ticket couldn't be cancelled", () => {
+    for (const state of ACTIVE) {
+      expect(grillStep(state, { kind: "reject finished", ok: false }).state, state).toBe(state);
+      expect(does(state, { kind: "reject finished", ok: false }), state).toEqual(["post", "offer"]);
+    }
+  });
+
+  it("takes the end of a reject from no grill that isn't active", () => {
+    for (const state of ["queued", "approving", "done", "rejected"] as const) expect(grillStep(state, { kind: "reject finished", ok: true }), state).toEqual({ state, actions: [] });
   });
 
   it("tells the session to go on when Oscar keeps grilling, waking the runner as a message would", () => {

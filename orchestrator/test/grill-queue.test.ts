@@ -26,12 +26,15 @@ vi.mock("../src/linear.ts", () => ({
   subTickets: async (ticketId: string) => children[ticketId] ?? [],
   applyLabels: async (ticketId: string, change: { add: string[]; remove: string[] }) => void did.push(`labels ${named(ticketId)}: +${change.add.join(",")} -${change.remove.join(",")}`),
   cancelTicket: async (ticketId: string) => {
+    if (linearDown) throw new Error("Linear is down");
     did.push(`cancel-ticket ${named(ticketId)}`);
     labelled = labelled.filter((t) => t.id !== ticketId);
   },
 }));
 vi.mock("../src/slack.ts", () => ({ replaceMessage: async (channel: string, ts: string, text: string) => void did.push(`buttons ${channel} ${ts} become: ${text}`) }));
 
+/** Linear refuses to cancel a ticket. */
+let linearDown = false;
 /** What the runner, the thread and the ticket were asked to do, as `<action> <ticket>`. */
 const did: string[] = [];
 /** What the grill's session does in Linear when it gets a message: nothing, until a test says. */
@@ -211,13 +214,22 @@ describe("the grill queue", () => {
     expect(await syncGrillQueue()).toBeNull();
   });
 
-  it("rejects: the runner is deleted, the ticket cancelled, and the next grill starts", async () => {
+  it("keeps the grill open with new buttons when Oscar rejects but the ticket can't be cancelled, and never queues its ticket again", async () => {
     labelled = [ticket(5, "2026-12-09T09:00:00.000Z"), ...labelled];
     await syncGrillQueue();
     did.length = 0;
+    linearDown = true;
+    await click(grillFor("REC-4"), "reject");
+    linearDown = false;
+    expectDid(["buttons D1 7.7 become: :x: *Rejected*", "post REC-4: :warning: That didn't work: Linear is down", "post REC-4: :warning: The ticket couldn't be cancelled", "offer REC-4"]);
+    expect(await syncGrillQueue()).toBeNull();
+    expect(states()).toEqual({ "REC-4": "warm", "REC-5": "queued" });
+  });
+
+  it("rejects: the ticket is cancelled, then the runner deleted, and the next grill starts", async () => {
     const id = grillFor("REC-4");
     await click(id, "reject");
-    expect(did).toEqual(["buttons D1 7.7 become: :x: *Rejected*", "delete-runner REC-4", "cancel-ticket REC-4", expect.stringContaining("post REC-4: _Rejected"), "open-thread REC-5", "start-runner REC-5"]);
+    expect(did).toEqual(["buttons D1 7.7 become: :x: *Rejected*", "cancel-ticket REC-4", "delete-runner REC-4", expect.stringContaining("post REC-4: _Rejected"), "open-thread REC-5", "start-runner REC-5"]);
     expect(getGrill(id)!.state).toBe("rejected");
     expect(states()).toEqual({ "REC-5": "warm" });
   });

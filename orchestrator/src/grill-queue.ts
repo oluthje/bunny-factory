@@ -25,7 +25,8 @@ const QUEUE_PAGE = 250;
 /**
  * Applies an event to a grill: its next state is saved, the actions are taken in order, and the
  * next queued grill is promoted when the step says so. A step that approves the grill is followed
- * by the approve sequence, whose end is the grill's next event. Gives the ticket of the grill it
+ * by the approve sequence, and one that cancels its ticket by `reject finished`: each end is the
+ * grill's next event. Gives the ticket of the grill it
  * promoted, or null. Never rejects: what goes wrong is logged, and said in the thread when the
  * event was Oscar's.
  */
@@ -79,6 +80,8 @@ async function apply(grillId: string, event: GrillEvent, retried = false): Promi
   let promote = false;
   let approve = false;
   let runnerFailed = false;
+  /** Whether the ticket was cancelled, once a Reject has tried. */
+  let cancelled: boolean | null = null;
   for (const action of step.actions) {
     if (action.do === "promote-next") {
       promote = true;
@@ -93,6 +96,7 @@ async function apply(grillId: string, event: GrillEvent, retried = false): Promi
     if (action.do === "forward" && runnerFailed) continue;
     try {
       await act(getGrill(grillId)!, action);
+      if (action.do === "cancel-ticket") cancelled = true;
     } catch (err) {
       console.warn(`grill ${grill.ticketIdentifier}: ${action.do} failed: ${(err as Error).message}`);
       if (action.do === "open-thread") {
@@ -101,9 +105,12 @@ async function apply(grillId: string, event: GrillEvent, retried = false): Promi
         return NOTHING;
       }
       if (action.do === "start-runner") runnerFailed = true;
+      if (action.do === "cancel-ticket") cancelled = false;
       if (fromOscar) await post(getGrill(grillId)!, `:warning: That didn't work: ${(err as Error).message}`).catch(() => {});
     }
   }
+  // In the same turn: nothing comes between the ticket's cancelling and the grill's end.
+  if (cancelled !== null) return apply(grillId, { kind: "reject finished", ok: cancelled });
   return { promote, approve };
 }
 
