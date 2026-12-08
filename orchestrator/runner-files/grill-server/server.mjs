@@ -4,7 +4,11 @@
 // answers code questions while the stack boots, and knows when it's ready.
 //
 //   GET  /health   { ok, uptimeMs, stack, sessionId, busy }
-//   POST /message  { text } → one JSON event per line (turn.mjs: text, working, alive, end)
+//   POST /message  { text } → one JSON event per line (turn.mjs: text, working, alive, round, end)
+//
+// A visual round's questionnaire is a file the session writes, ~/grill/rounds/round-<n>.html. The
+// server reports each new or rewritten one as a `round` event just before the turn's `end`, and
+// the orchestrator copies the file off the runner and hosts it (src/grill-round-host.ts).
 //
 // The session's transcript is on the runner's disk (~/.claude/projects) and its id in
 // ~/grill/session-id, so a server started after the runner was stopped resumes the same session.
@@ -17,12 +21,15 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { getSessionInfo, query } from "@anthropic-ai/claude-agent-sdk";
-import { newTurn, turnStep, withStackNote } from "./turn.mjs";
+import { newTurn, roundsToReport, turnStep, withStackNote } from "./turn.mjs";
 
 const DIR = process.env.GRILL_DIR ?? path.join(os.homedir(), "grill");
 const PORT = Number(process.env.GRILL_PORT ?? 8787);
 const SESSION_FILE = path.join(DIR, "session-id");
 const BOOT_FILE = path.join(DIR, "stack-boot.json");
+/** Where the session writes each visual round's questionnaire, and which of them were reported. */
+const ROUNDS_DIR = path.join(DIR, "rounds");
+const ROUNDS_REPORTED_FILE = path.join(DIR, "rounds-reported.json");
 /**
  * How long the stack is said to need before this runner has booted it once. A placeholder until the
  * cold start is measured (docs/services.md, "Grills"); after the first boot the runner's own last
@@ -147,6 +154,28 @@ async function startSession() {
   return self;
 }
 
+// ── Visual rounds ────────────────────────────────────────────────────────────────────────────
+
+/** The rounds written or rewritten since the last report, as wire events; they count as reported from here on. */
+function newRounds() {
+  try {
+    const files = fs.readdirSync(ROUNDS_DIR).map((name) => {
+      const { mtimeMs, size } = fs.statSync(path.join(ROUNDS_DIR, name));
+      return { name, mtimeMs, size };
+    });
+    let reported = {};
+    try {
+      reported = JSON.parse(read(ROUNDS_REPORTED_FILE) || "{}");
+    } catch {}
+    const found = roundsToReport(files, reported);
+    if (found.rounds.length) fs.writeFileSync(ROUNDS_REPORTED_FILE, JSON.stringify(found.reported));
+    return found.rounds.map((round) => ({ type: "round", round }));
+  } catch (err) {
+    log(`couldn't look for rounds: ${err?.message ?? err}`);
+    return [];
+  }
+}
+
 // ── HTTP ─────────────────────────────────────────────────────────────────────────────────────
 
 /** Turns run one at a time: a message sent while the session works waits for the turn before it. */
@@ -162,6 +191,8 @@ function onMessage(text, res) {
         };
         const alive = setInterval(() => write({ type: "alive" }), ALIVE_MS);
         listener = (event) => {
+          // A round is reported at the turn's end, when its file is whole.
+          if (event.type === "end") for (const round of newRounds()) write(round);
           write(event);
           if (event.type !== "end") return;
           clearInterval(alive);
@@ -196,7 +227,7 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(404).end();
 });
 
-fs.mkdirSync(DIR, { recursive: true });
+fs.mkdirSync(ROUNDS_DIR, { recursive: true });
 server.listen(PORT, "0.0.0.0", () => {
   log(`grill server on :${PORT}, ${Date.now() - startedAt} ms after it started`);
   bootStack();

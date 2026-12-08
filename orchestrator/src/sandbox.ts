@@ -138,6 +138,11 @@ export async function upload(sb: Sandbox, local: string | Buffer, remote: string
   await sb.process.executeCommand(`chown daytona:daytona ${remote}`);
 }
 
+/** A file's contents, held in memory: for a small file, such as a grill's round. Throws when there is no such file. */
+export async function readFile(sb: Sandbox, remote: string): Promise<Buffer> {
+  return sb.fs.downloadFile(remote, 120);
+}
+
 export async function download(sb: Sandbox, remote: string, local: string): Promise<void> {
   await sb.fs.downloadFile(remote, local, 1800);
 }

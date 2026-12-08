@@ -1,7 +1,8 @@
 // A grill's runtime, done: the runner and the session on it, and the I/O around them. It opens a
 // grill's thread (`openThread`), starts, stops and deletes its runner (`startRunner`, `stopRunner`,
-// `deleteRunner`), takes a message to the session on the runner and streams the reply back
-// (`forward`), and stops the runners of idle grills (`sweepGrills`, on a timer in sweeps/index.ts).
+// `deleteRunner`), takes a message to the session on the runner and streams the reply back,
+// followed by a link to each visual round the session wrote in the turn (`forward`, with
+// grill-round-host.ts), and stops the runners of idle grills (`sweepGrills`, on a timer in sweeps/index.ts).
 // Each of those is one action of a grill's lifecycle: grill-lifecycle.ts decides which to take, and
 // grill-queue.ts calls them, one piece of a grill's work at a time (`inTurn`). Its other
 // neighbours: sandbox.ts is Daytona, grill-session.ts the wire to the agent server, slack.ts Slack,
@@ -17,7 +18,8 @@ import { promisify } from "node:util";
 import type { Sandbox } from "@daytonaio/sdk";
 import { config } from "./config.ts";
 import { getGrill, lastGrillStart, moveGrill, openGrillInThread, openGrills, recordGrillStart, recordStackSeconds, touchGrill, updateGrill, type GrillRow } from "./db/index.ts";
-import { ARCHIVE_MINUTES, BACK, coldStart, GRILL_PORT, grillRunnerName, grillSystemPrompt, openingMessage, statusFor } from "./grill.ts";
+import { hostRounds } from "./grill-round-host.ts";
+import { ARCHIVE_MINUTES, BACK, coldStart, GRILL_PORT, GRILL_SKILLS, grillRunnerName, grillSystemPrompt, openingMessage, statusFor } from "./grill.ts";
 import { grillStep, idleGrills } from "./grill-lifecycle.ts";
 import { health, sendMessage, type Connection, type Health } from "./grill-session.ts";
 import { FLUSH_MS, newStream, streamStep, type StreamEvent } from "./grill-stream.ts";
@@ -31,8 +33,6 @@ import { appendStream, postMarkdown, postMessage, setStatus, startStream, startT
 const GRILL_DIR = `${HOME}/grill`;
 const SERVER_DIR = `${GRILL_DIR}/server`;
 const SERVER_FILES = ["package.json", "package-lock.json", "server.mjs", "turn.mjs"];
-/** The skills a grill's session gets: the reference for the stack on the runner. */
-const GRILL_SKILLS = ["factory-stack"];
 /** How long the agent server may take to answer after its process starts. */
 const SERVER_READY_SECONDS = 120;
 /** How long a message waits for a start another process has under way before starting the runner itself. */
@@ -112,16 +112,22 @@ export async function forward(grillId: string, text: string): Promise<void> {
   busy.add(grill.id);
   try {
     void setStatus(thread, statusFor(null));
-    const connection = await connected(grill);
+    let connection = await connected(grill);
     void setStatus(thread, statusFor(null));
-    const progress = { received: false };
+    const progress: Progress = { received: false, rounds: [] };
     try {
-      await relay(connection, thread, text, progress);
-    } catch (err) {
-      // Nothing came back: the runner stopped under a `warm` grill, or the token is an earlier
-      // start's. Start it if it needs starting, and send the message once more.
-      if (progress.received) throw err;
-      await relay(await revived(grill), thread, text, progress);
+      try {
+        await relay(connection, thread, text, progress);
+      } catch (err) {
+        // Nothing came back: the runner stopped under a `warm` grill, or the token is an earlier
+        // start's. Start it if it needs starting, and send the message once more.
+        if (progress.received) throw err;
+        connection = await revived(grill);
+        await relay(connection, thread, text, progress);
+      }
+    } finally {
+      // After the reply: each visual round the session wrote in this turn, as a link.
+      await hostRounds(grill, progress.rounds, connection.token);
     }
   } catch (err) {
     console.warn(`grill ${grill.ticketIdentifier}: ${(err as Error).message}`);
@@ -304,13 +310,16 @@ async function answering(connection: Connection): Promise<Health> {
   throw new Error(`the agent server didn't answer within ${SERVER_READY_SECONDS} s of starting (its log is ${GRILL_DIR}/server.log on the runner)`);
 }
 
+/** What a turn has given so far: whether anything came back, and the visual rounds the session reported. */
+type Progress = { received: boolean; rounds: number[] };
+
 /**
  * Sends one message to the session and streams its reply into the thread, as grill-stream.ts
  * decides. Throws when the server can't be reached or breaks off; `progress.received` then says
- * whether anything had come back. Slack failing doesn't throw: a reply that can't be streamed is
- * posted whole at the end.
+ * whether anything had come back. The visual rounds the session reported go in `progress.rounds`.
+ * Slack failing doesn't throw: a reply that can't be streamed is posted whole at the end.
  */
-async function relay(connection: Connection, thread: Thread, text: string, progress: { received: boolean }): Promise<void> {
+async function relay(connection: Connection, thread: Thread, text: string, progress: Progress): Promise<void> {
   let stream = newStream();
   let ts: string | null = null;
   let wrote = false;
@@ -356,6 +365,7 @@ async function relay(connection: Connection, thread: Thread, text: string, progr
       else if (event.type === "working") void setStatus(thread, (status = statusFor(event.tool)));
       // Slack drops a status after two minutes: a long quiet spell keeps it.
       else if (event.type === "alive") void (ts === null && setStatus(thread, status));
+      else if (event.type === "round") progress.rounds.push(event.round);
       else if (!event.ok) throw new Error(event.error ?? "the turn failed");
       else ended = true;
     }

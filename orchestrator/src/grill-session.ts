@@ -4,6 +4,8 @@
 // (sandbox.ts, `grillPreview`) and re-reads them after every start of the runner, since the token
 // changes with each one.
 
+import { isRound } from "./grill-rounds.ts";
+
 /** One line of the server's answer to a message. The runner's half is turn.mjs. */
 export type SessionEvent =
   /** The session wrote `text`. */
@@ -12,6 +14,8 @@ export type SessionEvent =
   | { type: "working"; tool: string }
   /** The turn is still going, with nothing to show: sent every few seconds of quiet. */
   | { type: "alive" }
+  /** The session wrote, or rewrote, visual round `round`'s questionnaire on the runner (grill-rounds.ts, `roundFile`). Sent just before `end`. */
+  | { type: "round"; round: number }
   /** The turn is over. Not `ok`: it failed, and `error` says how. */
   | { type: "end"; ok: boolean; error?: string };
 
@@ -23,7 +27,7 @@ export type Health = { ok: true; uptimeMs: number; stack: Stack; sessionId: stri
 /** Where the server is: Daytona's preview URL for its port, and the token a request to it carries. */
 export type Connection = { url: string; token: string };
 
-const EVENT_TYPES: readonly string[] = ["text", "working", "alive", "end"];
+const EVENT_TYPES: readonly string[] = ["text", "working", "alive", "round", "end"];
 
 /** The events in `chunk`, after what an earlier chunk left unfinished (`rest`), and what this one leaves. */
 export function sessionEvents(rest: string, chunk: string): { events: SessionEvent[]; rest: string } {
@@ -32,7 +36,10 @@ export function sessionEvents(rest: string, chunk: string): { events: SessionEve
   const events = lines.flatMap((line) => {
     try {
       const event: unknown = JSON.parse(line);
-      return event && typeof event === "object" && EVENT_TYPES.includes((event as { type?: string }).type ?? "") ? [event as SessionEvent] : [];
+      if (!event || typeof event !== "object" || !EVENT_TYPES.includes((event as { type?: string }).type ?? "")) return [];
+      // The number becomes part of a path on the runner and on the data volume.
+      if ((event as { type: string }).type === "round" && !isRound((event as { round?: unknown }).round)) return [];
+      return [event as SessionEvent];
     } catch {
       return [];
     }

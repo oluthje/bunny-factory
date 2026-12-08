@@ -8,6 +8,7 @@
 // outlives every message. The states a grill moves through, and the queue, are in
 // grill-lifecycle.ts.
 import { IDLE_MINUTES, inQueueOrder, type GrillState } from "./grill-lifecycle.ts";
+import { GRILLING } from "./grill-rounds.ts";
 
 /** Daytona archives a grill's runner this long after it stopped, which frees its disk quota. */
 export const ARCHIVE_MINUTES = 24 * 60;
@@ -57,6 +58,13 @@ export function runSlots({ maxRuns, runsInFlight, warmGrills }: { maxRuns: numbe
 /** The status under the thread while the session works: thinking, or the tool it started. */
 export const statusFor = (tool: string | null): string => (tool ? `is working (${tool})…` : "is thinking…");
 
+/**
+ * The skills a grill's runner gets (grill-runtime.ts uploads them), each named in the system prompt
+ * below: the reference for the stack on the runner, and `grill-visual` with the `grilling` skill it
+ * calls. Both grill skills are read-only copies (runner-files/README.md).
+ */
+export const GRILL_SKILLS = ["factory-stack", "grill-visual", "grilling"];
+
 export type GrillTicket = { identifier: string; title: string; url: string; description: string };
 
 /** Slack takes 12,000 characters of markdown in one message: the report card gets most of them. */
@@ -93,6 +101,8 @@ You are the Bunny factory's bot, in a grill: a conversation with Oscar about one
 - **The running app.** The Bunny stack boots on this runner after you start. Call the \`factory-stack\` skill before you use it: it has the URLs, the login and \`bunny-stack\`'s commands. A message that arrives while the stack boots, or after it failed, opens with a \`<runner-note>\` saying so, which the runner wrote, not Oscar. Follow it and don't quote it.
 ${linearAccess}
 - **Stops.** The runner is stopped after ${IDLE_MINUTES} minutes with no message, and started again by the next one. The conversation and the files survive that; running processes don't.
+
+${GRILLING}
 
 ## The ticket
 

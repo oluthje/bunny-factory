@@ -1,0 +1,5 @@
+interface:
+  display_name: "Grill Visual"
+  short_description: "Grilling with HTML mockup questionnaires for anything visual"
+policy:
+  allow_implicit_invocation: false
