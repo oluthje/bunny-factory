@@ -35,6 +35,11 @@ export async function postMessage({ channel, text, threadTs }: { channel: string
   return { ts: posted.ts, channel: posted.channel };
 }
 
+/** Posts a message written in standard markdown, as a model writes it (`postMessage` takes Slack's mrkdwn), in a thread. */
+export async function postMarkdown({ channel, threadTs }: Thread, markdown: string): Promise<void> {
+  await slackApi("chat.postMessage", { channel, thread_ts: threadTs, markdown_text: markdown, unfurl_links: false, unfurl_media: false });
+}
+
 /** A thread: the conversation's ID and the `ts` of its first message. */
 export type Thread = { channel: string; threadTs: string };
 

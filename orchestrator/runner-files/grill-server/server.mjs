@@ -8,13 +8,15 @@
 //
 // The session's transcript is on the runner's disk (~/.claude/projects) and its id in
 // ~/grill/session-id, so a server started after the runner was stopped resumes the same session.
+// The SDK is checked against its 0.3.337 types (query, getSessionInfo, Options, SDKUserMessage).
 // turn.mjs has the pure half. Plain JavaScript: the runner's Node (20) runs it as it is.
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionInfo, query } from "@anthropic-ai/claude-agent-sdk";
 import { newTurn, turnStep, withStackNote } from "./turn.mjs";
 
 const DIR = process.env.GRILL_DIR ?? path.join(os.homedir(), "grill");
@@ -67,35 +69,37 @@ function bootStack() {
 
 // ── The session ──────────────────────────────────────────────────────────────────────────────
 
+/** The session's id: chosen here on the runner's first start, and kept on its disk for every later one. */
 let sessionId = read(SESSION_FILE) || null;
 let turn = newTurn();
 /** Where the turn in progress sends its events; null between turns. */
 let listener = null;
-/** The running `query()`, or null before the first message and after it died. */
+/** The running `query()`, or null before it starts and after it died. */
 let session = null;
 
-function startSession() {
+/**
+ * Starts the Claude Code process and gives the way to send it messages. It resumes the session
+ * when its transcript is on disk, and starts it under the same id when not.
+ */
+async function startSession() {
+  const resume = sessionId !== null && (await getSessionInfo(sessionId).catch(() => undefined)) !== undefined;
+  if (!resume) fs.writeFileSync(SESSION_FILE, (sessionId = randomUUID()));
+
   const queue = [];
   let wake = null;
+  let closed = false;
   async function* input() {
     for (;;) {
       while (queue.length) yield queue.shift();
+      if (closed) return;
       await new Promise((resolve) => (wake = resolve));
     }
   }
-  const resumed = sessionId;
-  let began = false;
-  const self = {
-    send(text) {
-      queue.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
-      wake?.();
-    },
-  };
   const messages = query({
     prompt: input(),
     options: {
       cwd: path.join(os.homedir(), "bunny"),
-      ...(resumed ? { resume: resumed } : {}),
+      ...(resume ? { resume: sessionId } : { sessionId }),
       includePartialMessages: true,
       // As a run's `claude -p --dangerously-skip-permissions`: nobody is there to answer a prompt.
       permissionMode: "bypassPermissions",
@@ -108,14 +112,21 @@ function startSession() {
       stderr: (data) => fs.appendFileSync(path.join(DIR, "claude.stderr"), data),
     },
   });
+  const self = {
+    send(text) {
+      // `later`: a message is its own turn, never folded into the one in progress.
+      queue.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null, priority: "later" });
+      wake?.();
+    },
+    async close() {
+      closed = true;
+      wake?.();
+      await messages.interrupt().catch(() => {});
+      messages.close();
+    },
+  };
   const died = (why) => {
     if (session === self) session = null;
-    // A session that can't be resumed would fail every message: the next one starts a new session.
-    if (resumed && !began) {
-      sessionId = null;
-      fs.rmSync(SESSION_FILE, { force: true });
-      why += " (the earlier session couldn't be resumed: the next message starts a new one)";
-    }
     log(`session died: ${why}`);
     turn = newTurn();
     listener?.({ type: "end", ok: false, error: why });
@@ -123,21 +134,16 @@ function startSession() {
   (async () => {
     try {
       for await (const message of messages) {
-        began = true;
         const step = turnStep(turn, message);
         turn = step.state;
-        for (const event of step.events) {
-          if (event.type === "session") {
-            if (event.sessionId !== sessionId) fs.writeFileSync(SESSION_FILE, event.sessionId);
-            sessionId = event.sessionId;
-          } else listener?.(event);
-        }
+        for (const event of step.events) if (event.type !== "session") listener?.(event);
       }
       died("the session ended");
     } catch (err) {
       died(err?.message ?? String(err));
     }
   })();
+  log(`session ${sessionId} ${resume ? "resumed" : "started"}`);
   return self;
 }
 
@@ -163,12 +169,10 @@ function onMessage(text, res) {
           res.end();
           done();
         };
-        try {
-          session ??= startSession();
+        (async () => {
+          session ??= await startSession();
           session.send(withStackNote(text, stack, Date.now()));
-        } catch (err) {
-          listener({ type: "end", ok: false, error: err?.message ?? String(err) });
-        }
+        })().catch((err) => listener?.({ type: "end", ok: false, error: err?.message ?? String(err) }));
       }),
   );
 }
@@ -194,6 +198,14 @@ const server = http.createServer(async (req, res) => {
 
 fs.mkdirSync(DIR, { recursive: true });
 server.listen(PORT, "0.0.0.0", () => {
-  log(`grill server on :${PORT}, ${Date.now() - startedAt} ms after it started${sessionId ? `, resuming session ${sessionId}` : ""}`);
+  log(`grill server on :${PORT}, ${Date.now() - startedAt} ms after it started`);
   bootStack();
+  // Now, not at the first message: Claude Code's start-up is then behind the server's, not in front of the first reply.
+  turns = turns.then(async () => void (session ??= await startSession())).catch((err) => log(`session didn't start: ${err?.message ?? err}`));
+});
+
+// Daytona stops the runner with a short grace: leave the session at a turn's edge if there's time.
+process.once("SIGTERM", async () => {
+  await session?.close().catch(() => {});
+  process.exit(0);
 });

@@ -26,7 +26,7 @@ import { RUNNER_FILES_DIR, SETTINGS_FILE, SKILLS_DIR } from "./prompt.ts";
 import { HOME } from "./runner-paths.ts";
 import { createGrillSandbox, deleteSandbox, getSandbox, previewLink, sh, startBackground, startGrillSandbox, stopGrillSandbox, upload } from "./sandbox.ts";
 import type { GrillMessage } from "./slack-inbound.ts";
-import { appendStream, postMessage, setStatus, startStream, stopStream, type Thread } from "./slack.ts";
+import { appendStream, postMarkdown, postMessage, setStatus, startStream, stopStream, type Thread } from "./slack.ts";
 
 /** The grill's folder on the runner: the agent server, its logs, the session's id. */
 const GRILL_DIR = `${HOME}/grill`;
@@ -338,6 +338,6 @@ async function relay(connection: Connection, thread: Thread, text: string, progr
     clearInterval(ticker);
     await apply({ kind: "end", now: Date.now() });
     const whole = unstreamed.text?.trim() ? unstreamed.text : ended && !wrote ? "_(no reply)_" : null;
-    if (whole) await postMessage({ ...thread, text: whole }).catch((err) => console.warn(`Couldn't post a grill's reply: ${(err as Error).message}`));
+    if (whole) await postMarkdown(thread, whole).catch((err) => console.warn(`Couldn't post a grill's reply: ${(err as Error).message}`));
   }
 }
