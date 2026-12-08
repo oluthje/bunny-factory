@@ -18,7 +18,7 @@ describe("taskFromLabels", () => {
   it("rejects a factory label with no known task", () => {
     expect(taskFromLabels(["oscar-factory:deploy"])).toEqual({
       ok: false,
-      reason: "Unknown factory label `oscar-factory:deploy`. Known: `oscar-factory:implement`, `oscar-factory:review`, `oscar-factory:explore`, `oscar-factory:merge`, `oscar-factory:deepen-scan`, `oscar-factory:deepen-refute`, `oscar-factory:resolve`, `oscar-factory:fix-ci`, `oscar-factory:qa`, `oscar-factory:qa-plan`.",
+      reason: "Unknown factory label `oscar-factory:deploy`. Known: `oscar-factory:implement`, `oscar-factory:review`, `oscar-factory:explore`, `oscar-factory:merge`, `oscar-factory:deepen-scan`, `oscar-factory:deepen-refute`, `oscar-factory:resolve`, `oscar-factory:fix-ci`, `oscar-factory:qa`, `oscar-factory:qa-plan`, `oscar-factory:hunt`.",
     });
   });
 
@@ -118,6 +118,11 @@ describe("TASKS", () => {
     expect(TASKS["qa-plan"].base?.(ticket({ description: "**Branch:** release/2026-11-25\n\nBilling first." }))).toBe("release/2026-11-25");
     expect(TASKS["qa-plan"].watch?.flag).toBe("oscar-factory:qa-release");
     for (const task of Object.keys(TASKS) as TaskName[]) if (task !== "qa-plan") expect(TASKS[task].watch, task).toBeNull();
+  });
+
+  it("gives hunt the browser, the stack, origin/main, nothing pushed, 60 minutes and the invariant list", () => {
+    expect(TASKS.hunt).toMatchObject({ browser: true, stack: true, branch: "none", base: null, timeLimitMinutes: 60, onBulkParent: false, clock: null, docs: ["invariants.md"] });
+    expect(skillsFor("hunt")).toEqual(["factory-rules", "factory-stack", "factory-qa-risk", "factory-capture"]);
   });
 
   it("gives explore the browser, the stack, origin/main only, and 20 minutes", () => {

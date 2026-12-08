@@ -1,6 +1,6 @@
 # Hunt task: design
 
-Agreed 2026-12-08 and revised the same day against `main`, where `qa`, `qa-plan`, the QA verdict and PrinceXML in the runner are built. The bar (the `factory-qa-risk` skill) and its glossary entries are built; `hunt` is not. The spec is [REC-9498](https://linear.app/bunnyinc/issue/REC-9498). One new task, `hunt`, looks for the defects that would make a customer decide Bunny is not mature enough: wrong numbers, wrong money, and established functionality that blocks them. Everything smaller is a nitpick: one line in the hunt's summary comment, no ticket. Terms are in [glossary.md](glossary.md): hunt, invariant, defect, nitpick and open question are in its QA section.
+Agreed 2026-12-08 and revised the same day against `main`, where `qa`, `qa-plan`, the QA verdict and PrinceXML in the runner are built. The bar (the `factory-qa-risk` skill), its glossary entries, the invariant list and the `hunt` task are built; filing a ticket per defect is not yet: today a hunt lists each defect in full in its summary comment. The spec is [REC-9498](https://linear.app/bunnyinc/issue/REC-9498). One new task, `hunt`, looks for the defects that would make a customer decide Bunny is not mature enough: wrong numbers, wrong money, and established functionality that blocks them. Everything smaller is a nitpick: one line in the hunt's summary comment, no ticket. Terms are in [glossary.md](glossary.md): hunt, invariant, defect, nitpick and open question are in its QA section.
 
 `qa` ([qa-design.md](qa-design.md)) looks for defects in a branch before it ships. `hunt` looks for the defects already in the product. It runs on `main`, on the whole product, with no release changes.
 
@@ -78,7 +78,7 @@ Everything `hunt` owns lives in `orchestrator/tasks/hunt/`. It has a `hunt` sect
 ### Moving time
 
 - **Account fast forward only.** The run calls the `accountFastForward(id, forwardTo)` mutation over the API. It is a shipped feature, allowed on sandbox warrens and in development, that steps one account forward a day at a time and runs credit expiry, renewals, subscription transitions and billing. It is per account, so one run can hold several accounts at different dates. It only goes forward.
-- **Then the analytics jobs it skips**, with `bunny-stack run api bin/rails runner`: `Jobs::RevenueMovements::CronJob` and `Jobs::Warrens::RecordMrrJob`.
+- **Then the analytics job it skips**, with `bunny-stack run api bin/rails runner`: `Jobs::RevenueMovements::CronJob`, which recalculates revenue and MRR. Not `Jobs::Warrens::RecordMrrJob`: that records into Bunny's own warren.
 - **No process-wide clock.** No `FAKEDATE`, no `X-Bunny-Time-Travel` header.
 - **Fast forward is not the hourly crons.** It is its own code path (`Accounts::FastForward`). A defect found after it is still filed, and its ticket says "Reproduced under account fast forward". The run doesn't try to prove it again through the cron jobs; whoever fixes it checks which path is wrong.
 

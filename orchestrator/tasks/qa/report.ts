@@ -1,7 +1,8 @@
 // What a qa run files and posts, rendered from its structured result (result.ts): a Bug ticket's
 // description for each new defect, a comment on each known defect it walked, and the coverage
 // summary, a row per flow with every result linked to its evidence or its ticket. The QA verdict
-// reads the coverage back (`parseCoverage`). Pure: no I/O, so it is unit-tested in report.test.ts.
+// reads the coverage back (`parseCoverage`). hunt's summary (tasks/hunt/report.ts) links
+// its evidence with the same helpers. Pure: no I/O, so it is unit-tested in report.test.ts.
 import { isImage, isVideo, type Uploaded } from "../../src/evidence.ts";
 import type { KnownDefect } from "./defects.ts";
 import type { Defect, Flow, QaResult } from "./result.ts";
@@ -22,10 +23,10 @@ export function testedOn(branch: string, shas: Record<string, string>): string {
   return Object.keys(shas).length ? `\`${branch}\` (${commits(shas)})` : `\`${branch}\``;
 }
 
-const cell = (s: string) => s.replaceAll("|", "\\|").replaceAll("\n", " ");
+export const cell = (s: string) => s.replaceAll("|", "\\|").replaceAll("\n", " ");
 
 /** The evidence as links, each with its note: a file the run never wrote says so. */
-function links(evidence: Evidence, uploads: Uploads): string {
+export function links(evidence: Evidence, uploads: Uploads): string {
   return evidence
     .map(({ file, note }) => {
       const up = uploads[file];
@@ -39,7 +40,7 @@ function links(evidence: Evidence, uploads: Uploads): string {
 const evidenceList = (evidence: Evidence, uploads: Uploads): string[] => evidence.map((e) => `- ${links([e], uploads)}`);
 
 /** The evidence's images, shown inline. */
-function images(evidence: Evidence, uploads: Uploads): string[] {
+export function images(evidence: Evidence, uploads: Uploads): string[] {
   return evidence.flatMap(({ file }) => {
     const up = uploads[file];
     return up && isImage(up.name) ? [`![${file}](${up.url})`] : [];
