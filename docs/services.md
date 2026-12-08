@@ -55,7 +55,7 @@ Terms follow the `software-factory` skill: ticket tracker, ticket source, git ho
     - links from ticket to branch to PR to runs, for loop caps
     - snapshot metadata
     - run records
-11. **One ephemeral sandbox per run.** Auto-stop is off, because background processes don't reset it. The run deletes the sandbox however it ends, which also keeps Tier 1 disk quota free. As a backstop, each sandbox gets a Daytona wall-clock TTL: Claude's time limit plus the run's other steps. When the TTL runs out, Daytona destroys the sandbox even if the orchestrator has lost the run.
+11. **One ephemeral sandbox per run.** (A grill's sandbox is not ephemeral: see _Grills_.) Auto-stop is off, because background processes don't reset it. The run deletes the sandbox however it ends, which also keeps Tier 1 disk quota free. As a backstop, each sandbox gets a Daytona wall-clock TTL: Claude's time limit plus the run's other steps. When the TTL runs out, Daytona destroys the sandbox even if the orchestrator has lost the run.
 12. **Fly learns that a run has finished by polling Daytona** every 30–60 seconds. The sandbox holds no credential for any factory service.
 13. **The Claude token goes in as a Daytona Secret.** The sandbox sees only a placeholder, which Daytona's proxy swaps for the real token on HTTPS requests to Anthropic.
 14. **The warm snapshot is built by a script on your Mac**, passing the PAT as a build-time secret, then pushed to Daytona. You rebuild it when Fly says to (see below). Automate the build later with an Inngest-triggered builder sandbox.
@@ -91,6 +91,31 @@ The **`sweep-runs` sweep** (every 5 minutes, on a timer in the orchestrator rath
 **Starting and stopping.** A `factory_state` row in SQLite says whether the factory takes new runs; `fac stop` and `fac start` set it (the root `README.md` documents the CLI). `pick-up-tickets` checks it every pass, and `fac start` sends a pass at once, and each run checks it again just before creating its sandbox. A machine starts runs only when the state allows it and its `FACTORY_POLL` secret is `on`, which only Fly has. A run the factory stops itself, by draining or by `stop --now`, ends `cancelled`, keeps its task label, and doesn't count toward the loop cap.
 
 **Deploys.** Every push to `main` runs the checks and deploys to Fly with GitHub Actions, then resyncs Inngest Cloud. A deploy goes out with runs in flight, and Inngest retries the step the restart cut off, so the steps a restart may cut off (creating the sandbox, uploading, starting Claude, pushing) are safe to run twice.
+
+## Grills
+
+A grill (see the glossary) is Oscar talking with an agent about one ticket, in a thread of his Slack DM with the bot. `fac grill <ticket>` opens one. It is not a run: no task, no Inngest function, and its runner is kept.
+
+- **The runner** is a sandbox from the warm snapshot, like a run's (4 vCPU / 8 GiB), but not ephemeral: no TTL, and auto-stop off. The orchestrator stops it after 10 minutes with no message and no reply being written (the `grills` sweep, twice a minute), and Daytona archives it a day after that (`autoArchiveInterval`), which frees its 10 GiB of disk quota. The next message starts it again. It is deleted when the grill ends (`fac grill <ticket> --end`, for now).
+- **The agent server** (`orchestrator/runner-files/grill-server/`) runs on the runner: a small HTTP server holding one Claude Agent SDK session with streaming input, on the model every run uses (`runner-files/settings.json`), with a 1-hour prompt cache (`promptCacheTtl`). The first start uploads it and runs `npm ci` there, so the snapshot needs no rebuild; later starts only start its process. It comes up first and runs `bunny-stack up` behind itself. While the stack boots, each of Oscar's messages reaches the session with a note saying so and how long it should take, so a question that needs the running app gets a "stack booting, ~N min" answer and a code question gets its answer.
+- **Reaching it.** The runner can't call the orchestrator, so the orchestrator calls the runner: through Daytona's preview URL for the server's port, with the preview token in `X-Daytona-Preview-Token`. The token changes with every start of the sandbox, so it is read again after each one. A message is a POST whose answer is the reply, one JSON event per line as the model writes.
+- **Slack.** A message in a grill's thread goes to its session, and the reply streams into the thread with `chat.startStream` / `chat.appendStream` / `chat.stopStream`: the first text starts the message at once, and later text is appended at most every 0.7 s. A streamed message holds 12,000 characters and lives 10 minutes, so a longer reply goes on in a new message. `assistant.threads.setStatus` shows "is thinking…" meanwhile. If Slack refuses to stream, the reply is posted whole at its end. A message that finds the runner stopped gets "waking up…" at once. A DM outside a thread gets a help reply, and a message in any other thread is ignored.
+- **The session resumes.** Its transcript is on the runner's disk (`~/.claude/projects`) and its id in `~/grill/session-id`, so the server started after a stop resumes the same conversation.
+- **Permissions.** The session reads every repo in the snapshot and can use the running stack. The runner holds no GitHub credential, so it can't push. With `GRILL_LINEAR_SECRET` set to the name of a Daytona Secret holding a Linear API key, the runner gets it as `LINEAR_API_KEY` (a placeholder Daytona swaps on requests to Linear), and the session's prompt limits its changes to the grill's ticket and that ticket's sub-tickets. That limit is the prompt's, not Linear's: the key itself can change any ticket. Unset, the session has no Linear access.
+- **The cap.** A grill's runner, while it's up, takes one of `FACTORY_MAX_RUNS`' slots, so runs start one fewer. The grill itself never waits for a slot, so the count may go one over.
+- **State.** The `grills` table has each grill's ticket, thread and runner state (`starting`, `warm`, `stopped`, `done`); `grill_starts` has every start of a runner with what it took.
+
+### Cold start
+
+Every start of a grill's runner is timed and kept in `grill_starts`; `fac grill` (no ticket) prints the last 20, and each is logged (`fly logs`). Seconds, from the moment the orchestrator asks Daytona for the runner:
+
+| Start | Server ready | of which runner / set-up / server | Stack ready |
+| --- | --- | --- | --- |
+| `create`: the first start, from the snapshot (uploads the agent server, `npm ci`) | not yet measured | not yet measured | not yet measured |
+| `start`: a stopped runner started again | not yet measured | not yet measured | not yet measured |
+| `start` of an archived runner (stopped over a day) | not yet measured | not yet measured | not yet measured |
+
+**Not yet measured**: fill the table from `fac grill` after the first grills on Fly. If server ready takes longer than about 15 s on a `start`, revisit keeping the runner warm longer. Until a runner has booted its stack once, the "~N min" it promises counts down from a placeholder of 3 minutes (`GRILL_STACK_BOOT_ESTIMATE_MS`); after that, from its own last boot.
 
 ## Warm snapshot
 

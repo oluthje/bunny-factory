@@ -9,11 +9,14 @@ The prompt's Linear uploads come along too: a mockup in the ticket or a screensh
 ```
 runner-files/
 ├── skills/<skill>/ the skills runs upload to ~/.claude/skills/; which ones each task gets is its `skills` in tasks/<task>/index.ts
-└── settings.json   Claude Code's user settings, uploaded to ~/.claude/settings.json for every task
+├── settings.json   Claude Code's user settings, uploaded to ~/.claude/settings.json for every task
+└── grill-server/   the agent server a grill's runner runs: not for runs
 tasks/<task>/
 ├── prompt.md       the run's one entry point
 └── extract.md      the structured pass's prompt, when the task has one
 ```
+
+A grill's runner gets something else: `grill-server/`, the agent server that holds the grill's session (`src/grill-runtime.ts` uploads it and runs `npm ci` there on the runner's first start), with the same `settings.json` and the `factory-stack` skill. Its `turn.mjs` is pure and tested from `test/grill-server.test.ts`; it is plain JavaScript because the runner's Node (20) runs it as it is. See [docs/services.md](../../docs/services.md#grills).
 
 Everything else in `tasks/<task>/` is orchestrator code, and stays on the orchestrator. The tasks, and each prompt's tree, are in [../tasks/README.md](../tasks/README.md).
 

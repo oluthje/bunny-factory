@@ -80,5 +80,12 @@ export const config = {
    * Unset, no digest is sent, and a call to Slack throws.
    */
   slackBotToken: process.env.SLACK_BOT_TOKEN || null,
+  /**
+   * The name of a Daytona Secret holding a Linear API key, mounted in a grill's runner as
+   * LINEAR_API_KEY (src/grill-runtime.ts): the runner sees a placeholder, which Daytona swaps for the
+   * key on requests to Linear. Unset, a grill's session has no Linear access and is told so. The
+   * Secret must exist in the Daytona organization, or the runner can't be created.
+   */
+  grillLinearSecret: process.env.GRILL_LINEAR_SECRET || null,
   daytonaApiKey: () => required("DAYTONA_API_KEY"),
 };

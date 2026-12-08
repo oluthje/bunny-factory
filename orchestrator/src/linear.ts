@@ -219,6 +219,12 @@ export async function ticketByIdentifier(identifier: string): Promise<{ id: stri
   return issue ? { id: issue.id, identifier: issue.identifier, title: issue.title, url: issue.url } : null;
 }
 
+/** A ticket by its identifier, with its description, or null when there's none. */
+export async function describedTicket(identifier: string): Promise<DescribedTicket | null> {
+  const issue = await linear().issue(identifier).catch(() => null);
+  return issue ? { id: issue.id, identifier: issue.identifier, title: issue.title, url: issue.url, description: issue.description ?? "" } : null;
+}
+
 /** The ticket's parent, with its labels by name, or null when it has none. */
 export async function ticketParent(ticketId: string): Promise<{ id: string; identifier: string; labels: string[] } | null> {
   const data = await linear().client.request<

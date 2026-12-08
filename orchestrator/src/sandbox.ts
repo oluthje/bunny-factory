@@ -1,5 +1,7 @@
 // Daytona: one ephemeral sandbox per run, created from the warm snapshot. The sandbox holds no
 // GitHub or Linear credential; the Claude token reaches it only as a Daytona Secret placeholder.
+// A grill's sandbox (the `grill` functions below) is from the same snapshot but isn't ephemeral:
+// it is stopped and started again, and lives until its grill ends.
 import { Daytona, type Sandbox } from "@daytonaio/sdk";
 import { config } from "./config.ts";
 import { asDaytona } from "./logic.ts";
@@ -72,6 +74,50 @@ export async function deleteSandbox(id: string): Promise<void> {
     return;
   }
   await sb.delete(120);
+}
+
+/**
+ * Creates a grill's sandbox, started. Unlike a run's it has no TTL: a grill waits on Oscar for as
+ * long as he takes. Auto-stop stays off for the same reason as a run's (the agent server is a
+ * background process), so the orchestrator stops it when the grill is idle; Daytona archives it
+ * `archiveMinutes` after that, which frees its disk quota. `secrets` are Daytona Secrets by
+ * environment variable, on top of the Claude token.
+ */
+export async function createGrillSandbox({ name, grillId, archiveMinutes, secrets }: { name: string; grillId: string; archiveMinutes: number; secrets: Record<string, string> }): Promise<Sandbox> {
+  return daytona().create(
+    {
+      snapshot: config.snapshot(),
+      name,
+      autoStopInterval: 0,
+      autoArchiveInterval: archiveMinutes,
+      labels: { purpose: "factory", owner: "oscar", grill: grillId },
+      secrets: { CLAUDE_CODE_OAUTH_TOKEN: config.claudeSecret, ...secrets },
+    },
+    { timeout: 300 },
+  );
+}
+
+/** Starts a grill's stopped (or archived) sandbox, and gives it once it's started. Safe on one already started. */
+export async function startGrillSandbox(id: string): Promise<Sandbox> {
+  const sb = await daytona().get(id);
+  if (sb.state !== "started") await sb.start(600);
+  return sb;
+}
+
+/** Stops a grill's sandbox: its disk is kept, its processes aren't. A sandbox already stopped or gone counts as stopped. */
+export async function stopGrillSandbox(id: string): Promise<void> {
+  const sb = await daytona().get(id).catch(() => null);
+  if (sb && sb.state === "started") await sb.stop(120);
+}
+
+/**
+ * The preview URL of a port on the sandbox, and the token a request to it carries in
+ * `X-Daytona-Preview-Token`. The token changes with every start of the sandbox: read it again
+ * after each one.
+ */
+export async function previewLink(sb: Sandbox, port: number): Promise<{ url: string; token: string }> {
+  const { url, token } = await sb.getPreviewLink(port);
+  return { url, token };
 }
 
 /** Runs a command as the daytona user and fails on a non-zero exit. */

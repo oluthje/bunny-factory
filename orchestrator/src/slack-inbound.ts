@@ -1,17 +1,22 @@
 // The Slack inbound seam: what one raw request to /webhooks/slack means. It checks Slack's
-// signature and gives the event (Oscar's DM to the bot, or Slack's check of the events URL), or
-// "ignored" with the reason. Pure: no I/O, and the clock is passed in. The endpoint that answers
+// signature and gives the event (Oscar's DM to the bot, his message in a grill's thread, or Slack's
+// check of the events URL), or "ignored" with the reason. Pure: no I/O, and the clock and the
+// lookup of a thread's grill are passed in. The endpoint that answers
 // Slack and acts on the event is slack-webhook.ts; the calls to Slack are in slack.ts.
 import crypto from "node:crypto";
 
-/** A message Oscar sent the bot in their DM. `threadTs` is the thread it's in, or null outside one. */
-export type SlackDm = { kind: "dm"; channel: string; ts: string; threadTs: string | null; text: string };
+/** A message Oscar sent the bot in their DM, outside any thread. */
+export type SlackDm = { kind: "dm"; channel: string; ts: string; threadTs: null; text: string };
+
+/** A message Oscar sent in a grill's thread. `grill` is the grill's id, `threadTs` its thread. */
+export type GrillMessage = { kind: "grill message"; grill: string; channel: string; ts: string; threadTs: string; text: string };
 
 export type SlackInbound =
   | SlackDm
+  | GrillMessage
   /** Slack checking the events URL when it's saved: the answer is the challenge. */
   | { kind: "challenge"; challenge: string }
-  | { kind: "ignored"; reason: "bad signature" | "retry" | "another user" | "not a message from a person" | "not a DM" | "unreadable" };
+  | { kind: "ignored"; reason: "bad signature" | "retry" | "another user" | "not a message from a person" | "not a DM" | "unknown thread" | "unreadable" };
 
 /** The raw body as Slack sent it, byte for byte (the signature covers it), and the request's headers. */
 export type SlackRequest = { body: string; headers: Record<string, string | string[] | undefined> };
@@ -21,9 +26,14 @@ const MAX_AGE_SECONDS = 5 * 60;
 
 /**
  * What a request means. Nothing is read from the body until the signature holds, so an unsigned
- * request can't even get a challenge answered. `oscar` is his Slack user ID, and `now` is in ms.
+ * request can't even get a challenge answered. `oscar` is his Slack user ID, `now` is in ms, and
+ * `grillOf` gives the id of the open grill whose thread is `threadTs` in `channel`, or null: a
+ * message in any other thread (an ended grill's, or one under a digest) is ignored.
  */
-export function slackInbound(request: SlackRequest, { signingSecret, oscar, now }: { signingSecret: string; oscar: string; now: number }): SlackInbound {
+export function slackInbound(
+  request: SlackRequest,
+  { signingSecret, oscar, now, grillOf }: { signingSecret: string; oscar: string; now: number; grillOf: (channel: string, threadTs: string) => string | null },
+): SlackInbound {
   if (!signed(request, signingSecret, now)) return ignored("bad signature");
   // Slack sends a delivery again when the ack was slow or failed. The first one was already
   // handled or is being handled, so a retry never gets a second reply.
@@ -39,13 +49,10 @@ export function slackInbound(request: SlackRequest, { signingSecret, oscar, now 
   if (event.bot_id || event.subtype) return ignored("not a message from a person");
   if (event.user !== oscar) return ignored("another user");
   if (typeof event.channel !== "string" || typeof event.ts !== "string") return ignored("unreadable");
-  return {
-    kind: "dm",
-    channel: event.channel,
-    ts: event.ts,
-    threadTs: typeof event.thread_ts === "string" ? event.thread_ts : null,
-    text: typeof event.text === "string" ? event.text : "",
-  };
+  const message = { channel: event.channel, ts: event.ts, text: typeof event.text === "string" ? event.text : "" };
+  if (typeof event.thread_ts !== "string") return { kind: "dm", ...message, threadTs: null };
+  const grill = grillOf(event.channel, event.thread_ts);
+  return grill === null ? ignored("unknown thread") : { kind: "grill message", grill, ...message, threadTs: event.thread_ts };
 }
 
 const ignored = (reason: Extract<SlackInbound, { kind: "ignored" }>["reason"]): SlackInbound => ({ kind: "ignored", reason });
