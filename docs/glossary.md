@@ -12,7 +12,7 @@ A system of agents that turns tickets, PRs and schedules into merged code, deplo
 ## Tasks and runs
 
 **Task**:
-A kind of work the factory performs, defined once and run many times: explore, implement, fix-ci, review, merge, resolve, deepen-scan, deepen-refute, qa-plan, qa, ratchet. A task may work on a ticket, a PR, or the codebase as a whole.
+A kind of work the factory performs, defined once and run many times: explore, implement, fix-ci, review, merge, resolve, refactor-scan, qa-plan, qa, ratchet. A task may work on a ticket, a PR, or the codebase as a whole.
 _Avoid_: job, workflow, action
 
 **Trigger**:
@@ -23,12 +23,20 @@ One execution of a task on one runner, from its trigger to its finish, treated a
 _Avoid_: session
 
 **Runner**:
-The disposable machine a run executes on. Nothing on it survives the run: a run's only memory of earlier runs is the ticket tracker, the git host and the orchestrator.
+The disposable machine a run executes on. Nothing on it survives the run: a run's only memory of earlier runs is the ticket tracker, the git host and the orchestrator. A grill's runner is the exception: it outlives every message of the grill, is stopped while the grill is idle and started again by the next message, with its files and the conversation kept, and is deleted only when the grill ends.
 _Avoid_: server, host, box, compute, sandbox
 
+**Grill**:
+A long-lived conversation between Oscar and an agent about one candidate, held in a Slack thread on its own runner, which ends when he approves or rejects the candidate. Grills are held one at a time: each open ticket labelled `oscar-factory:grill` has one, the **active** grill has the thread and the runner, and the rest wait in the **grill queue** in the order their tickets were filed. A grill is not a run: a run never waits for a human, and a grill does nothing but wait for one. It has no task, no trigger and no loop cap.
+_Avoid_: chat, session (the session is the agent's conversation on the runner), interview
+
 **Candidate**:
-One deepening a deepen-scan run proposes: a refactor that would turn shallow modules into a deep one. Each strong candidate gets its own ticket, where a deepen-refute run argues against it and recommends `do it`, `don't` or `not yet`. A human decides.
+A refactor a refactor-scan run proposes, filed as its own ticket: the run files its strongest findings, at most 3, each labelled `oscar-factory:candidate` for good and `oscar-factory:grill` to wait for its grill. Oscar decides in the grill: approving turns the candidate's ticket into a spec with sub-tickets, rejecting cancels it.
 _Avoid_: suggestion, opportunity, proposal
+
+**Digest**:
+The hourly Slack DM listing everything waiting on Oscar: tickets that need his merge, bulk branches ready for review, runs that failed or were held, and the grill queue with a reminder when the active grill has been silent for 2 days. Built from **notifications**, the rows the orchestrator records when a run ends waiting on him, a bulk branch's PR into main is ready, or a grill has gone silent. Sent on weekdays 08:00–18:00 Copenhagen time, and never for an hour with nothing new.
+_Avoid_: summary, report, alert
 
 ## QA
 

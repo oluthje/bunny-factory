@@ -1,4 +1,6 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { NotificationKind } from "../digest.ts";
+import type { GrillState } from "../grill-lifecycle.ts";
 
 /** One row per run, kept forever. Artifacts live in `<dataDir>/runs/<id>/`. */
 export const runs = sqliteTable("runs", {
@@ -52,4 +54,77 @@ export const factoryState = sqliteTable("factory_state", {
   changedAt: text("changed_at").notNull(),
   /** When pick-up-tickets last fetched tickets, for `fac status`. The column keeps its old name. */
   lastPolledAt: text("last_polled_at"),
+});
+
+/**
+ * One row per thing waiting on Oscar, for the digest (src/digest.ts): recorded when a run ends
+ * waiting on him and when a bulk branch's PR into main is ready, and marked sent by the digest that
+ * carried it. Kept forever.
+ */
+export const notifications = sqliteTable("notifications", {
+  id: text("id").primaryKey(),
+  kind: text("kind").$type<NotificationKind>().notNull(),
+  ticketIdentifier: text("ticket_identifier").notNull(),
+  /** The task of the run that recorded it; null when no run did. */
+  task: text("task"),
+  prUrls: text("pr_urls", { mode: "json" }).$type<string[]>().notNull(),
+  /** Why it waits on Oscar, as the factory wrote it on the ticket. */
+  reason: text("reason").notNull(),
+  createdAt: text("created_at").notNull(),
+  /** When a digest carried it; null until then. */
+  sentAt: text("sent_at"),
+});
+
+/**
+ * One row per grill: the ticket it's about, where it is in its lifecycle (src/grill-lifecycle.ts),
+ * the Slack thread it's held in and its runner. Kept forever; an ended grill's runner is deleted.
+ */
+export const grills = sqliteTable("grills", {
+  id: text("id").primaryKey(),
+  ticketId: text("ticket_id").notNull(),
+  ticketIdentifier: text("ticket_identifier").notNull(),
+  /** The ticket's title when the grill was queued, for the digest. */
+  ticketTitle: text("ticket_title").notNull().default(""),
+  state: text("state").$type<GrillState>().notNull(),
+  /**
+   * When the grill entered its state, or when an orchestrator last took over the step it was left
+   * in: a grill mid-step since before the orchestrator started was left by one that is gone
+   * (`leftBehind`, src/grill-lifecycle.ts). Empty on a row older than this column.
+   */
+  stateAt: text("state_at").notNull().default(""),
+  /** Its place in the queue, oldest first: when its ticket was filed, or when the grill was last skipped. */
+  queuedAt: text("queued_at").notNull(),
+  /** The DM channel and the thread's first message: together they name the thread. Null until the grill is first promoted. */
+  channel: text("channel"),
+  threadTs: text("thread_ts"),
+  /** The runner's Daytona sandbox; null until the first start creates it. */
+  sandboxId: text("sandbox_id"),
+  /** Oscar's last message or the end of the last reply, whichever is later: idle time counts from it. */
+  lastActiveAt: text("last_active_at").notNull(),
+  /** When the digest last reminded Oscar of the grill's silence; null when it never has. */
+  remindedAt: text("reminded_at"),
+  createdAt: text("created_at").notNull(),
+  endedAt: text("ended_at"),
+});
+
+/**
+ * One row per start of a grill's runner, with what it took (`ColdStart`, src/grill.ts): the
+ * cold-start numbers in docs/services.md come from here. Kept forever.
+ */
+export const grillStarts = sqliteTable("grill_starts", {
+  id: text("id").primaryKey(),
+  grillId: text("grill_id").notNull(),
+  /** `create`: the runner's first start, from the snapshot. `start`: a stopped runner started again. */
+  kind: text("kind", { enum: ["create", "start"] }).notNull(),
+  snapshot: text("snapshot"),
+  startedAt: text("started_at").notNull(),
+  runnerSeconds: real("runner_seconds").notNull(),
+  setUpSeconds: real("set_up_seconds").notNull(),
+  serverSeconds: real("server_seconds").notNull(),
+  /** Runner start to the agent server answering. */
+  readySeconds: real("ready_seconds").notNull(),
+  /** How long the server had been up when it first answered, for `stackSeconds`. */
+  uptimeMs: integer("uptime_ms").notNull(),
+  /** Runner start to the stack being ready; null until it is, or when the runner stopped first. */
+  stackSeconds: real("stack_seconds"),
 });

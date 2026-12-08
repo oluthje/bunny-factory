@@ -34,10 +34,10 @@ export const config = {
   /** The time zone clock triggers fire in, and the one a ticket the factory files is dated in. */
   timeZone: process.env.FACTORY_TZ ?? "America/Los_Angeles",
   /**
-   * When the clock files a deepen-scan ticket: a five-field cron in `timeZone`, such as
-   * `0 7 * * 1,4`. Unset, the clock is off and only `fac deepen` files one.
+   * When the clock files a refactor-scan ticket: a five-field cron in `timeZone`, such as
+   * `0 7 * * 1,4`. Unset, the clock is off and only `fac refactor` files one.
    */
-  deepenScanCron: process.env.FACTORY_DEEPEN_SCAN_CRON?.trim() || null,
+  refactorScanCron: process.env.FACTORY_REFACTOR_SCAN_CRON?.trim() || null,
 
   snapshot: () => required("FACTORY_SNAPSHOT"),
   claudeSecret: process.env.CLAUDE_SECRET ?? "claude-oauth-token",
@@ -66,5 +66,32 @@ export const config = {
    * Unset, the endpoint answers 404 and only the backstop picks tickets up.
    */
   linearWebhookSecret: process.env.LINEAR_WEBHOOK_SECRET || null,
+  /**
+   * The Bunny Factory Slack app's signing secret, and Oscar's Slack user ID: the only user the bot
+   * listens to, and whom the digest is sent to as a DM (functions/digest.ts). With either unset,
+   * /webhooks/slack (src/slack-webhook.ts) answers 404; with no user ID, no digest is sent and its
+   * notifications wait.
+   */
+  slackSigningSecret: process.env.SLACK_SIGNING_SECRET || null,
+  slackOscarUserId: process.env.SLACK_OSCAR_USER_ID || null,
+  /**
+   * The app's Bot User OAuth Token (xoxb-…), which the orchestrator posts with (src/slack.ts).
+   * Unset, no digest is sent, and a call to Slack throws.
+   */
+  slackBotToken: process.env.SLACK_BOT_TOKEN || null,
+  /**
+   * The name of a Daytona Secret holding a Linear API key, mounted in a grill's runner as
+   * LINEAR_API_KEY (src/grill-runtime.ts): the runner sees a placeholder, which Daytona swaps for the
+   * key on requests to Linear. Unset, a grill's session has no Linear access and is told so. The
+   * Secret must exist in the Daytona organization, or the runner can't be created.
+   */
+  grillLinearSecret: process.env.GRILL_LINEAR_SECRET || null,
+  /**
+   * The orchestrator's address as Oscar's browser reaches it, such as
+   * `https://oscar-bunny-factory.fly.dev`: what a grill's hosted round is linked under
+   * (src/grill-round-host.ts). Unset, it is the origin Inngest is told to call (fly.toml sets that
+   * one); with neither, a round can't be linked and the grill's thread says so.
+   */
+  publicUrl: process.env.FACTORY_PUBLIC_URL || process.env.INNGEST_SERVE_ORIGIN || null,
   daytonaApiKey: () => required("DAYTONA_API_KEY"),
 };

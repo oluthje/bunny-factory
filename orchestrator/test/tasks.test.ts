@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CANDIDATE_LABEL, HUMAN_NEEDED_LABEL, IN_PROGRESS_LABEL, NO_AUTO_MERGE_LABEL, SKIP_REVIEW_LABEL } from "../src/labels.ts";
+import { CANDIDATE_LABEL, GRILL_LABEL, HUMAN_NEEDED_LABEL, IN_PROGRESS_LABEL, NO_AUTO_MERGE_LABEL, SKIP_REVIEW_LABEL } from "../src/labels.ts";
 import { promptTemplate, renderTemplate, SETTINGS_FILE, SKILLS_DIR, TASKS_DIR } from "../src/prompt.ts";
 import { skillsFor, taskFromLabels, TASKS, type TaskName } from "../src/tasks.ts";
 import { ticket } from "./fixtures.ts";
@@ -18,7 +18,7 @@ describe("taskFromLabels", () => {
   it("rejects a factory label with no known task", () => {
     expect(taskFromLabels(["oscar-factory:deploy"])).toEqual({
       ok: false,
-      reason: "Unknown factory label `oscar-factory:deploy`. Known: `oscar-factory:implement`, `oscar-factory:review`, `oscar-factory:explore`, `oscar-factory:merge`, `oscar-factory:deepen-scan`, `oscar-factory:deepen-refute`, `oscar-factory:resolve`, `oscar-factory:fix-ci`, `oscar-factory:qa`, `oscar-factory:qa-plan`.",
+      reason: "Unknown factory label `oscar-factory:deploy`. Known: `oscar-factory:implement`, `oscar-factory:review`, `oscar-factory:explore`, `oscar-factory:merge`, `oscar-factory:refactor-scan`, `oscar-factory:resolve`, `oscar-factory:fix-ci`, `oscar-factory:qa`, `oscar-factory:qa-plan`.",
     });
   });
 
@@ -50,9 +50,13 @@ describe("taskFromLabels", () => {
   });
 
   it("ignores the candidate flag, which the factory leaves on a candidate's ticket for good", () => {
-    expect(taskFromLabels(["oscar-factory:deepen-refute", CANDIDATE_LABEL])).toEqual({ ok: true, task: "deepen-refute" });
     expect(taskFromLabels(["oscar-factory:implement", CANDIDATE_LABEL])).toEqual({ ok: true, task: "implement" });
     expect(taskFromLabels([CANDIDATE_LABEL])).toEqual({ ok: false, reason: null });
+  });
+
+  it("ignores the grill flag, which marks a candidate waiting for its grill and queues no run", () => {
+    expect(GRILL_LABEL).toBe("oscar-factory:grill");
+    expect(taskFromLabels([CANDIDATE_LABEL, GRILL_LABEL])).toEqual({ ok: false, reason: null });
   });
 
   it("ignores tickets with no factory label", () => {
@@ -97,12 +101,14 @@ describe("TASKS", () => {
     expect(skillsFor("merge")).toEqual(["factory-rules"]);
   });
 
-  it("gives both deepen tasks origin/main only, no stack and no browser, and only the scan a clock", () => {
-    expect(TASKS["deepen-scan"]).toMatchObject({ browser: false, stack: false, branch: "none", timeLimitMinutes: 40, docs: [] });
-    expect(TASKS["deepen-scan"].clock).not.toBeNull();
-    expect(skillsFor("deepen-scan")).toEqual(["factory-rules", "improve-codebase-architecture", "codebase-design"]);
-    expect(TASKS["deepen-refute"]).toMatchObject({ browser: false, stack: false, branch: "none", timeLimitMinutes: 20, docs: ["method.md"], clock: null });
-    expect(skillsFor("deepen-refute")).toEqual(["factory-rules", "codebase-design", "improve-codebase-architecture"]);
+  it("has refactor-scan as the one task that proposes refactors", () => {
+    expect(Object.keys(TASKS).sort()).toEqual(["explore", "fix-ci", "implement", "merge", "qa", "qa-plan", "refactor-scan", "resolve", "review"]);
+  });
+
+  it("gives refactor-scan origin/main only, no stack and no browser, 40 minutes, and the scans' clock", () => {
+    expect(TASKS["refactor-scan"]).toMatchObject({ browser: false, stack: false, branch: "none", timeLimitMinutes: 40, docs: [], onBulkParent: false });
+    expect(TASKS["refactor-scan"].clock).not.toBeNull();
+    expect(skillsFor("refactor-scan")).toEqual(["factory-rules", "refactor-codebase", "codebase-design"]);
   });
 
   it("gives qa the browser, the stack, the branch its ticket names, nothing pushed, and 90 minutes", () => {

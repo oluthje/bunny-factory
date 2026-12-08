@@ -14,6 +14,7 @@ const input = (over: Partial<StatusInput> = {}): StatusInput => ({
   maxRuns: 3,
   inFlight: [],
   recent: [],
+  grills: [],
   lastPolledAt: ago(0.5),
   disk: { total: 40 * GB, free: 30 * GB },
   patExpires: "2026-12-17",
@@ -98,5 +99,34 @@ describe("renderStatus", () => {
     const done = { ...run, status: "failed", finishedAt: ago(1), prUrls: null };
     const out = renderStatus(input({ inFlight: [run, run, run], recent: Array(10).fill(done) }));
     expect(out.split("\n").length).toBeLessThanOrEqual(30);
+  });
+
+  it("shows the grill queue: the active grill with its runner's state, then the queued ones in order", () => {
+    const out = renderStatus(
+      input({
+        grills: [
+          { ticket: "REC-9", state: "queued", queuedAt: ago(60), lastActiveAt: ago(60), stackReady: null },
+          { ticket: "REC-7", state: "warm", queuedAt: ago(600), lastActiveAt: ago(4), stackReady: true },
+          { ticket: "REC-8", state: "queued", queuedAt: ago(120), lastActiveAt: ago(120), stackReady: null },
+          { ticket: "REC-6", state: "done", queuedAt: ago(900), lastActiveAt: ago(800), stackReady: null },
+        ],
+      }),
+    );
+    const lines = out.split("\n");
+    const at = lines.findIndex((l) => l.startsWith("Grills"));
+    expect(lines.slice(at, at + 5)).toEqual(["Grills     1 active, 2 queued", "  REC-7  warm    last message 4m ago", "  REC-8  queued", "  REC-9  queued", ""]);
+  });
+
+  it("says the active grill's stack is booting until it's ready, and when its runner is stopped or starting", () => {
+    const grill = { ticket: "REC-7", state: "warm" as const, queuedAt: ago(600), lastActiveAt: ago(4), stackReady: false };
+    expect(lineWith(renderStatus(input({ grills: [grill] })), "REC-7")).toBe("  REC-7  warm, booting stack  last message 4m ago");
+    expect(lineWith(renderStatus(input({ grills: [{ ...grill, state: "stopped", lastActiveAt: ago(180) }] })), "REC-7")).toBe("  REC-7  stopped  last message 3h ago");
+    expect(lineWith(renderStatus(input({ grills: [{ ...grill, state: "starting" }] })), "REC-7")).toBe("  REC-7  starting  last message 4m ago");
+    expect(lineWith(renderStatus(input({ grills: [{ ...grill, state: "approving" }] })), "REC-7")).toBe("  REC-7  approving  last message 4m ago");
+  });
+
+  it("says so when no grill is open", () => {
+    const out = renderStatus(input());
+    expect(lineWith(out, "Grills")).toBe("Grills     none");
   });
 });

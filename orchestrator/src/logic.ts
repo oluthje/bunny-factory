@@ -278,3 +278,13 @@ export function runFoldersToPrune(
     })
     .map((f) => f.id);
 }
+
+/** A span as `45s`, `12m`, `1h 15m`, `2h`, `2d 4h` or `3d`. */
+export function span(ms: number): string {
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) return `${Math.max(0, Math.floor(ms / 1000))}s`;
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
+  return h % 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${Math.floor(h / 24)}d`;
+}

@@ -134,6 +134,14 @@ export async function closeTicket(ticketId: string): Promise<void> {
   await linear().updateIssue(ticketId, { stateId: done.id });
 }
 
+/** Moves the ticket to the team's first canceled state: it was turned down, and no work follows. */
+export async function cancelTicket(ticketId: string): Promise<void> {
+  const states = await linear().workflowStates({ filter: { team: { key: { eq: config.linearTeam } }, type: { eq: "canceled" } } });
+  const cancelled = [...states.nodes].sort((a, b) => a.position - b.position)[0];
+  if (!cancelled) throw new Error(`Linear team ${config.linearTeam} has no canceled state`);
+  await linear().updateIssue(ticketId, { stateId: cancelled.id });
+}
+
 /**
  * Moves the ticket to the team's review state (`config.reviewState`): its PRs wait on Oscar's
  * review, and nothing else stands before they merge.
@@ -217,6 +225,12 @@ export async function ticketLabels(ticketId: string): Promise<string[]> {
 export async function ticketByIdentifier(identifier: string): Promise<{ id: string; identifier: string; title: string; url: string } | null> {
   const issue = await linear().issue(identifier).catch(() => null);
   return issue ? { id: issue.id, identifier: issue.identifier, title: issue.title, url: issue.url } : null;
+}
+
+/** A ticket by its identifier, with its description, or null when there's none. */
+export async function describedTicket(identifier: string): Promise<DescribedTicket | null> {
+  const issue = await linear().issue(identifier).catch(() => null);
+  return issue ? { id: issue.id, identifier: issue.identifier, title: issue.title, url: issue.url, description: issue.description ?? "" } : null;
 }
 
 /** The ticket's parent, with its labels by name, or null when it has none. */
@@ -383,10 +397,10 @@ export async function postComment(ticketId: string, body: string, parentId?: str
 /** A ticket with what it says, for a prompt. */
 export type DescribedTicket = { id: string; identifier: string; title: string; url: string; description: string };
 
-/** The team's open tickets with the label, whatever their assignee, newest first. Up to `first`, at most 250. */
-export async function openTicketsWithLabel(label: string, first: number): Promise<DescribedTicket[]> {
+/** The team's open tickets with the label, whatever their assignee, newest first, each with when it was filed. Up to `first`, at most 250. */
+export async function openTicketsWithLabel(label: string, first: number): Promise<(DescribedTicket & { createdAt: string })[]> {
   const data = await linear().client.request<
-    { issues: { nodes: DescribedTicket[] } },
+    { issues: { nodes: (DescribedTicket & { createdAt: string })[] } },
     { team: string; label: string; first: number }
   >(
     `query($team: String!, $label: String!, $first: Int!) {
@@ -394,7 +408,7 @@ export async function openTicketsWithLabel(label: string, first: number): Promis
         team: { key: { eq: $team } },
         labels: { some: { name: { eq: $label } } },
         state: { type: { nin: ["completed", "canceled"] } }
-      }) { nodes { id identifier title url description } }
+      }) { nodes { id identifier title url description createdAt } }
     }`,
     { team: config.linearTeam, label, first: Math.min(first, 250) },
   );
