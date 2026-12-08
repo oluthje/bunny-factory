@@ -24,7 +24,11 @@ vi.mock("../src/linear.ts", () => ({
   openTicketsWithLabel: async () => labelled,
   describedTicket: async (identifier: string) => labelled.find((t) => t.identifier === identifier) ?? null,
   subTickets: async (ticketId: string) => children[ticketId] ?? [],
-  applyLabels: async (ticketId: string, change: { add: string[]; remove: string[] }) => void did.push(`labels ${named(ticketId)}: +${change.add.join(",")} -${change.remove.join(",")}`),
+  applyLabels: async (ticketId: string, change: { add: string[]; remove: string[] }) => {
+    if (refused === named(ticketId)) throw new Error("Linear is down");
+    did.push(`labels ${named(ticketId)}: +${change.add.join(",")} -${change.remove.join(",")}`);
+    for (const c of Object.values(children).flat().filter((c) => c.id === ticketId)) c.labels = [...c.labels.filter((l) => !change.remove.includes(l)), ...change.add];
+  },
   cancelTicket: async (ticketId: string) => {
     if (linearDown) throw new Error("Linear is down");
     did.push(`cancel-ticket ${named(ticketId)}`);
@@ -35,6 +39,8 @@ vi.mock("../src/slack.ts", () => ({ replaceMessage: async (channel: string, ts: 
 
 /** Linear refuses to cancel a ticket. */
 let linearDown = false;
+/** The ticket Linear refuses to label, by its identifier. */
+let refused: string | null = null;
 /** What the runner, the thread and the ticket were asked to do, as `<action> <ticket>`. */
 const did: string[] = [];
 /** What the grill's session does in Linear when it gets a message: nothing, until a test says. */
@@ -157,13 +163,14 @@ describe("the grill queue", () => {
       "buttons D1 7.7 become: :white_check_mark: *Approved*",
       "forward REC-1: <runner-note>Oscar clicked Approve. Write the spec n",
       "post REC-1: :warning: Approving didn't finish: the ticket's descri",
+      "labels REC-1: +oscar-factory:grill -oscar-factory:bulk,oscar-factory:skip-review",
       "post REC-1: :warning: The spec and the tickets weren't finished. T",
       "offer REC-1",
     ]);
     expect(states()).toEqual({ "REC-1": "warm" });
   });
 
-  it("puts the grill label back when the spec was written and the ticket labelled, but no sub-ticket was filed", async () => {
+  it("puts the ticket's labels back as they were when the spec was written and the ticket labelled, but no sub-ticket was filed", async () => {
     session = (text) => {
       if (text.includes("to-spec")) labelled = labelled.map((t) => ({ ...t, description: "## Problem Statement\n\nThe builder does three jobs." }));
       return true;
@@ -175,10 +182,34 @@ describe("the grill queue", () => {
       "labels REC-1: +oscar-factory:bulk,oscar-factory:skip-review -oscar-factory:grill",
       "forward REC-1: <runner-note>The spec is in REC-1, which the factory",
       "post REC-1: :warning: Approving didn't finish: no sub-ticket was f",
-      "labels REC-1: +oscar-factory:grill -",
+      "labels REC-1: +oscar-factory:grill -oscar-factory:bulk,oscar-factory:skip-review",
       "post REC-1: :warning: The spec and the tickets weren't finished. T",
       "offer REC-1",
     ]);
+    expect(states()).toEqual({ "REC-1": "warm" });
+  });
+
+  it("takes the implement label back off the sub-tickets when not all of them could be labelled: no sub-ticket runs under a grill that is still open", async () => {
+    session = (text) => {
+      if (text.includes("to-tickets")) children.t1 = [child(11, []), child(12, [])];
+      return true;
+    };
+    refused = "REC-12";
+    await click(grillFor("REC-1"), "approve");
+    refused = null;
+    expectDid([
+      "buttons D1 7.7 become: :white_check_mark: *Approved*",
+      "forward REC-1: <runner-note>Oscar clicked Approve. Write the spec n",
+      "labels REC-1: +oscar-factory:bulk,oscar-factory:skip-review -oscar-factory:grill",
+      "forward REC-1: <runner-note>The spec is in REC-1, which the factory",
+      "labels REC-11: +oscar-factory:implement -",
+      "post REC-1: :warning: Approving didn't finish: Linear is down",
+      "labels REC-1: +oscar-factory:grill -oscar-factory:bulk,oscar-factory:skip-review",
+      "labels REC-11: + -oscar-factory:implement",
+      "post REC-1: :warning: The spec and the tickets weren't finished. T",
+      "offer REC-1",
+    ]);
+    expect(children.t1!.map((c) => c.labels)).toEqual([[], []]);
     expect(states()).toEqual({ "REC-1": "warm" });
   });
 

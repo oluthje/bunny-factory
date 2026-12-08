@@ -11,7 +11,7 @@
 // ticket in Linear, and the queue takes it from there.
 import { config } from "./config.ts";
 import { getGrill, hasOpenGrill, moveGrill, openGrills, promoteGrill, recordGrill, recordNotification, touchGrill, updateGrill, type GrillRow } from "./db/index.ts";
-import { APPROVED_LABELS, approvedMessage, childrenToLabel, decided, IMPLEMENT_LABEL, specProblem, ticketsProblem, toSpecMessage, toTicketsMessage, UNAPPROVED_LABELS } from "./grill-decision.ts";
+import { APPROVED_LABELS, approvedMessage, childrenToLabel, childrenToUnlabel, decided, IMPLEMENT_LABEL, specProblem, ticketsProblem, toSpecMessage, toTicketsMessage, UNAPPROVED_LABELS } from "./grill-decision.ts";
 import { grillStep, nextUp, queueChanges, queueMayChange, REMINDER, reminderDue, type GrillAction, type GrillEvent } from "./grill-lifecycle.ts";
 import { deleteRunner, forward, inTurn, offer, openThread, post, startRunner, stopRunner } from "./grill-runtime.ts";
 import { GRILL_LABEL } from "./labels.ts";
@@ -106,6 +106,8 @@ async function apply(grillId: string, event: GrillEvent, retried = false): Promi
       }
       if (action.do === "start-runner") runnerFailed = true;
       if (action.do === "cancel-ticket") cancelled = false;
+      // A ticket left without its grill label is taken for one unlabelled outside Slack, which ends the grill.
+      if (action.do === "unapprove") await post(getGrill(grillId)!, `:warning: The ticket's labels couldn't be put back, so check them in Linear (${GRILL_LABEL} keeps this grill open): ${(err as Error).message}`).catch(() => {});
       if (fromOscar) await post(getGrill(grillId)!, `:warning: That didn't work: ${(err as Error).message}`).catch(() => {});
     }
   }
@@ -131,9 +133,21 @@ async function act(grill: GrillRow, action: Exclude<GrillAction, { do: "promote-
       return void (await forward(grill.id, action.text));
     case "offer":
       return offer(grill);
+    case "unapprove":
+      return unapprove(grill);
     case "cancel-ticket":
       return cancelTicket(grill.ticketId);
   }
+}
+
+/**
+ * Takes back what an approve sequence that didn't finish set in Linear (grill-decision.ts): the
+ * ticket's labels are as they were before step 2, and no open sub-ticket carries the implement
+ * label. The ticket first: its grill label is what keeps the grill open.
+ */
+async function unapprove(grill: GrillRow): Promise<void> {
+  await applyLabels(grill.ticketId, UNAPPROVED_LABELS);
+  for (const child of childrenToUnlabel(await subTickets(grill.ticketId))) await applyLabels(child.id, { add: [], remove: [IMPLEMENT_LABEL] });
 }
 
 /** The grills whose approve sequence this process is running. */
@@ -142,16 +156,14 @@ const approving = new Set<string>();
 /**
  * Runs the approve sequence for a grill Oscar approved (grill-decision.ts has the steps): the
  * session writes the spec into the ticket, the factory moves the ticket's labels, the session files
- * the sub-tickets, and the thread gets the links. Each step is checked in Linear before the next.
- * Gives whether all of it was done; never rejects. What goes wrong is said in the thread, and a
- * ticket whose labels were already moved gets `oscar-factory:grill` back, so its grill stays open
- * for Oscar to approve again.
+ * the sub-tickets, the factory labels them for implement, and the thread gets the links. Each step
+ * is checked in Linear before the next. Gives whether all of it was done; never rejects. What goes
+ * wrong is said in the thread, and the lifecycle then takes back what was set (`unapprove`).
  */
 async function approveSequence(grillId: string): Promise<boolean> {
   const grill = getGrill(grillId);
   if (!grill) return false;
   approving.add(grillId);
-  let labelled = false;
   try {
     if (!config.grillLinearSecret) throw new Error("this grill's runner has no access to Linear (GRILL_LINEAR_SECRET is unset), so its session can't write the spec");
     const before = await describedTicket(grill.ticketIdentifier);
@@ -162,17 +174,16 @@ async function approveSequence(grillId: string): Promise<boolean> {
     const spec = specProblem({ before: before.description, after: (await describedTicket(grill.ticketIdentifier))?.description ?? "" });
     if (spec) throw new Error(spec);
 
-    // Before the sub-tickets exist: a sub-ticket is picked up as one of a bulk parent's from its first run.
+    // Before any sub-ticket is labelled: a sub-ticket is picked up as one of a bulk parent's from its first run.
     await applyLabels(grill.ticketId, APPROVED_LABELS);
-    labelled = true;
 
     if (!(await inTurn(grillId, () => forward(grillId, toTicketsMessage(before))))) return false;
     const children = await subTickets(grill.ticketId);
     const tickets = ticketsProblem(children);
     if (tickets) throw new Error(tickets);
+    // Last: the label starts a run on the sub-ticket, and none should run under a grill still open.
     for (const child of childrenToLabel(children)) await applyLabels(child.id, { add: [IMPLEMENT_LABEL], remove: [] });
 
-    labelled = false;
     await post(grill, approvedMessage({ ticket: before, children })).catch((err) => console.warn(`grill ${grill.ticketIdentifier}: couldn't post the links: ${(err as Error).message}`));
     return true;
   } catch (err) {
@@ -180,7 +191,6 @@ async function approveSequence(grillId: string): Promise<boolean> {
     await post(grill, `:warning: Approving didn't finish: ${(err as Error).message}`).catch(() => {});
     return false;
   } finally {
-    if (labelled) await applyLabels(grill.ticketId, UNAPPROVED_LABELS).catch((err) => console.warn(`grill ${grill.ticketIdentifier}: couldn't put ${GRILL_LABEL} back: ${(err as Error).message}`));
     approving.delete(grillId);
   }
 }
@@ -229,7 +239,6 @@ async function sync(): Promise<QueueSync | null> {
   // A grill left `approving` by a process that is gone: its sequence never ends, and it would hold
   // the place for good. It goes back to its thread, labelled as a grill again.
   for (const grill of openGrills().filter((g) => g.state === "approving" && !approving.has(g.id))) {
-    await applyLabels(grill.ticketId, UNAPPROVED_LABELS).catch((err) => console.warn(`grill ${grill.ticketIdentifier}: couldn't put ${GRILL_LABEL} back: ${(err as Error).message}`));
     await onGrillEvent(grill.id, { kind: "approve finished", ok: false });
   }
   promoted = (await promoteNext()) ?? promoted;

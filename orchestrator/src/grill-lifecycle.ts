@@ -72,6 +72,8 @@ export type GrillAction =
   | { do: "offer" }
   /** Run the approve sequence in the session, and report `approve finished`. */
   | { do: "approve" }
+  /** Take back what an approve sequence that didn't finish set in Linear: the ticket's labels, and its sub-tickets' (grill-decision.ts). */
+  | { do: "unapprove" }
   /** Cancel the candidate's ticket, and report `reject finished`. */
   | { do: "cancel-ticket" }
   /** Promote the next queued grill, now that none is active. */
@@ -128,7 +130,7 @@ export function grillStep(state: GrillState, event: GrillEvent): GrillStep {
 
   if (state === "approving") {
     if (event.kind === "approve finished") {
-      return event.ok ? { state: "done", actions: [{ do: "delete-runner" }, { do: "promote-next" }] } : { state: "warm", actions: [{ do: "post", text: APPROVE_FAILED }, { do: "offer" }] };
+      return event.ok ? { state: "done", actions: [{ do: "delete-runner" }, { do: "promote-next" }] } : { state: "warm", actions: [{ do: "unapprove" }, { do: "post", text: APPROVE_FAILED }, { do: "offer" }] };
     }
     if (event.kind === "message") return { state, actions: [{ do: "post", text: APPROVING }] };
     // Not `ticket closed` either: the approve sequence takes the grill label off itself.

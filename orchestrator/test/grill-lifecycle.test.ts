@@ -136,10 +136,10 @@ describe("grillStep: approve", () => {
     expect(grillStep("approving", { kind: "approve finished", ok: true })).toEqual({ state: "done", actions: [{ do: "delete-runner" }, { do: "promote-next" }] });
   });
 
-  it("goes back to the grill, says so and offers the buttons again, when the sequence fails", () => {
+  it("takes back what the sequence set in Linear, goes back to the grill, says so and offers the buttons again, when the sequence fails", () => {
     const step = grillStep("approving", { kind: "approve finished", ok: false });
     expect(step.state).toBe("warm");
-    expect(step.actions.map((a) => a.do)).toEqual(["post", "offer"]);
+    expect(step.actions.map((a) => a.do)).toEqual(["unapprove", "post", "offer"]);
   });
 
   it("ignores a second click while the sequence runs", () => {
