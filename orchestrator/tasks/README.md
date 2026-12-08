@@ -25,8 +25,6 @@ The chain: `explore` (easy call) → `implement` (pushed commits) → `fix-ci` (
 
 `refactor-scan` sits before it: on its clock it files a ticket for each of a scan's strongest findings, at most 3, each a candidate labelled `oscar-factory:grill`, which waits for its grill with Oscar.
 
-The deepen tasks sit before it too, until they are removed: `deepen-scan` (files a ticket per strong candidate) → `deepen-refute` on each (a verdict, then waits on Oscar). Oscar grills through a candidate with `/factory-deepen-grill` and hands its ticket to `implement`, or cancels it.
-
 The QA tasks stand apart: they test a branch and change no code. A `qa-plan` run waits on Oscar; a `qa` run files its defects as Bug tickets and waits on no one (design: [docs/qa-design.md](../../docs/qa-design.md)). `qa-plan` proposes QA scopes → Oscar accepts → each is filed as a `qa` sub-ticket, and the `qa` runs go in parallel. Oscar can also file a `qa` ticket by hand.
 
 ### `implement`
@@ -206,7 +204,7 @@ explore/extract.md           not called by the agent: the factory resumes the se
 ### `refactor-scan`
 
 Starts from: the `oscar-factory:refactor-scan` label, on a ticket the factory files itself, titled `Refactor scan: <date> <time>` in `FACTORY_TZ` (California by default). Two triggers file it (`ticket.ts`):
-- **the clock**, on `FACTORY_REFACTOR_SCAN_CRON`, a five-field cron in that time zone (`0 7 * * 1,4` is Mondays and Thursdays at 07:00). It is the clock `deepen-scan` had: while only `FACTORY_DEEPEN_SCAN_CRON` is set, that cron counts. With neither, the clock is off. It files nothing while 3 or more candidates wait undecided: open, and labelled `oscar-factory:grill` (waiting for their grill, or being grilled) or waiting on Oscar.
+- **the clock**, on `FACTORY_REFACTOR_SCAN_CRON`, a five-field cron in that time zone (`0 7 * * 1,4` is Mondays and Thursdays at 07:00). Unset, the clock is off. It files nothing while 3 or more candidates wait undecided: open, and labelled `oscar-factory:grill` (waiting for their grill, or being grilled) or waiting on Oscar.
 - **`fac refactor [direction]`**, which always files one, with the direction to look in as the ticket's description.
 
 Ends with: a findings file and an HTML report, and no commits. A finding is one hotspot with its smells and the refactor that removes them, scored twice from 1 to 5: the friction the refactor removes, and its blast radius. Its score is the first less the second. The factory files a ticket for a finding when (`candidates.ts`, `decide`):
@@ -240,62 +238,6 @@ refactor-scan/extract.md     not called by the agent: the factory resumes the se
                                    schema (`candidates.ts`), which also wants a card for every finding that
                                    could be filed, and `alreadyProposed` to be an earlier candidate the run
                                    was given, retried up to 2 times.
-```
-
-### `deepen-scan`
-
-Starts from: the `oscar-factory:deepen-scan` label, on a ticket the factory files itself, titled `Deepen scan: <date> <time>` in `FACTORY_TZ` (California by default). One trigger files it (`ticket.ts`): **`fac deepen [direction]`**, with the direction to look in as the ticket's description. It has no clock: `refactor-scan` took it over.
-
-Ends with: a candidates file and an HTML report, and no commits. The factory files one ticket for each of the first 3 `Strong` candidates, titled `Deepen: <candidate>`, with the candidate's section as its description and the labels `oscar-factory:candidate` and `oscar-factory:deepen-refute`. It posts the list on the scan's ticket with the report linked as a file and every candidate folded below, then closes the scan's ticket as Done. A run that timed out, or whose candidates couldn't be read, files no ticket and leaves the scan's ticket waiting on Oscar.
-
-Before any runner, `prepare` gathers every ticket with the `oscar-factory:candidate` label: its state, what its latest `deepen-refute` conclusion recommends, and Oscar's last comment where he cancelled it. The prompt carries them so the scan proposes only what is new.
-
-It works on `origin/main` only (`branch: "none"`), across every repo, with no stack and no browser, and 40 minutes.
-
-```
-deepen-scan/prompt.md        the ticket's description as the direction, and the earlier candidates
-├── 1. factory-rules
-├── 2. improve-codebase-architecture   read by path (`disable-model-invocation`); its step 1 only: explore
-│   │                                  from the direction or the commit history's hot spots, proposing
-│   │                                  only what is new
-│   └── codebase-design                its vocabulary
-├── 3. the candidates file             one section per candidate, strongest first: Strength / Repos / Files /
-│                                      Problem / Solution / Benefits; then Decisions (and Gaps)
-├── 4. the skill's step 2              the HTML report, from the candidates as written; the skill's step 3,
-│                                      the grilling, is Oscar's (`/factory-deepen-grill`)
-└── Finish line                        candidates and report written, no commits, clean git status
-
-deepen-scan/extract.md       not called by the agent: the factory resumes the session with it under
-                                   `claude --json-schema` for `{ candidates: [{ title, strength, summary,
-                                   body }] }`, checked again with the same zod schema (`candidates.ts`), which
-                                   also wants a body for every Strong candidate, retried up to 2 times.
-```
-
-### `deepen-refute`
-
-Starts from: the `oscar-factory:deepen-refute` label, which a `deepen-scan` run sets on each candidate's ticket, or Oscar does to have it refuted again after commenting.
-
-Ends with: a conclusion and an HTML report, and no commits. The factory posts the conclusion on the ticket as a comment tagged `deepen-refute conclusion`: the verdict (`do it`, `don't` or `not yet`), the report linked as a file, a summary of at most five lines, and the full conclusion folded. Whatever the verdict, the ticket then waits on Oscar: no verdict queues `implement`.
-
-A run on a candidate refuted before gets the last conclusion and Oscar's comments, and checks each point he makes against the code. It works on `origin/main` only (`branch: "none"`), with no stack and no browser, and 20 minutes.
-
-```
-deepen-refute/prompt.md      the candidate (the ticket's description), the last conclusion and Oscar's comments
-├── 1. factory-rules
-├── 2. codebase-design              the vocabulary the candidate is written in
-├── 3. deepen-refute/method.md      check every claim; the eight attacks (deletion test, hypothetical seam,
-│                                   churn, callers, tests, door, cheaper alternative, hidden reason); the
-│                                   case for; the cost in counts; the verdict
-├── 4. the conclusion               fixed headings: Verdict / Claims / For / Against / Cost / Decisions (and Gaps)
-├── 5. the report                   one minimal HTML page, on the scaffold in improve-codebase-architecture's
-│                                   HTML-REPORT.md, read by path: the verdict, the candidate with one
-│                                   before/after diagram, For and Against side by side, the Cost
-└── Finish line                     conclusion and report written and agreeing, no commits, clean git status
-
-deepen-refute/extract.md     not called by the agent: the factory resumes the session with it under
-                                   `claude --json-schema` for `{ verdict, summary, condition }`, checked
-                                   again with the same zod schema (`conclusion.ts`), which also wants a
-                                   condition with `not-yet`, retried up to 2 times.
 ```
 
 ### `qa-plan`

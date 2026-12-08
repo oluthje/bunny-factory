@@ -12,7 +12,7 @@ A system of agents that turns tickets, PRs and schedules into merged code, deplo
 ## Tasks and runs
 
 **Task**:
-A kind of work the factory performs, defined once and run many times: explore, implement, fix-ci, review, merge, resolve, deepen-scan, deepen-refute, refactor-scan, qa-plan, qa, ratchet. A task may work on a ticket, a PR, or the codebase as a whole.
+A kind of work the factory performs, defined once and run many times: explore, implement, fix-ci, review, merge, resolve, refactor-scan, qa-plan, qa, ratchet. A task may work on a ticket, a PR, or the codebase as a whole.
 _Avoid_: job, workflow, action
 
 **Trigger**:
@@ -31,7 +31,7 @@ A long-lived conversation between Oscar and an agent about one candidate, held i
 _Avoid_: chat, session (the session is the agent's conversation on the runner), interview
 
 **Candidate**:
-A refactor a scan proposes, filed as its own ticket. A refactor-scan run files its strongest findings, at most 3, each labelled `oscar-factory:grill` to wait for Oscar's grill. A deepen-scan run files a deepening, a refactor that would turn shallow modules into a deep one, where a deepen-refute run argues against it and recommends `do it`, `don't` or `not yet`. A human decides.
+A refactor a refactor-scan run proposes, filed as its own ticket: the run files its strongest findings, at most 3, each labelled `oscar-factory:candidate` for good and `oscar-factory:grill` to wait for its grill. Oscar decides in the grill: approving turns the candidate's ticket into a spec with sub-tickets, rejecting cancels it.
 _Avoid_: suggestion, opportunity, proposal
 
 **Digest**:
