@@ -44,8 +44,8 @@ export type GrillButton = "approve" | "reject" | "keep-grilling";
 export type GrillEvent =
   /** The queue picked this grill (`nextUp`). */
   | { kind: "promoted" }
-  /** Oscar wrote in the grill's thread. */
-  | { kind: "message"; text: string }
+  /** Oscar wrote in the grill's thread. `files` are the files he sent with the message, by name (null when Slack gave none). */
+  | { kind: "message"; text: string; files?: readonly { name: string | null }[] }
   /** Oscar clicked a button in the grill's thread. */
   | { kind: "button"; action: GrillButton }
   /** The approve sequence ended: the spec and the sub-tickets are written, or it failed. */
@@ -108,6 +108,20 @@ export const KEEP_GRILLING = "<runner-note>Oscar clicked Keep grilling: he isn't
 
 const isSkip = (text: string) => /^\s*skip[.!]?\s*$/i.test(text);
 
+/**
+ * Oscar's message as the session gets it. The session can't read a file he sent with it (the
+ * runner can't reach Slack), so it's told how many there were, and their names, to say so to him.
+ */
+function forSession(text: string, files: readonly { name: string | null }[] = []): string {
+  if (files.length === 0) return text;
+  const named = files.flatMap((f) => (f.name === null ? [] : [f.name]));
+  const unnamed = files.length - named.length;
+  const names = named.length === 0 ? "" : `: ${[named.join(", "), ...(unnamed > 0 ? [`${unnamed} with no name`] : [])].join(" and ")}`;
+  const [count, them] = files.length === 1 ? ["1 file", "it"] : [`${files.length} files`, "them"];
+  const note = `[Oscar sent ${count} with this message${names}. You can't see ${them}: the runner can't reach Slack. Tell him so, and ask for what you need from ${them} as text.]`;
+  return text.trim() === "" ? note : `${text}\n\n${note}`;
+}
+
 /** A grill that holds the one place: active, or being approved. */
 export const holdsThePlace = (state: GrillState): boolean => state === "starting" || state === "warm" || state === "stopped" || state === "approving";
 /** A grill that hasn't ended. */
@@ -148,7 +162,7 @@ export function grillStep(state: GrillState, event: GrillEvent): GrillStep {
 
   switch (event.kind) {
     case "message":
-      if (!isSkip(event.text)) return forwarded(state, event.text);
+      if (!isSkip(event.text)) return forwarded(state, forSession(event.text, event.files));
       return { state: "queued", actions: [...(state === "stopped" ? [] : [{ do: "stop-runner" } as const]), { do: "post", text: SKIPPED }, { do: "promote-next" }] };
     case "button":
       if (event.action === "keep-grilling") return forwarded(state, KEEP_GRILLING);

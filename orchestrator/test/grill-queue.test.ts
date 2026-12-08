@@ -81,8 +81,8 @@ const { onGrillButton, onGrillMessage, syncGrillQueue } = await import("../src/g
 const { getGrill } = await import("../src/db/index.ts");
 
 const states = () => Object.fromEntries(openGrills().map((g) => [g.ticketIdentifier, g.state]));
-const say = (identifier: string, text: string) =>
-  onGrillMessage({ kind: "grill message", grill: openGrillInThread("D1", `thread-${identifier}`)!.id, channel: "D1", ts: "1.1", threadTs: `thread-${identifier}`, text });
+const say = (identifier: string, text: string, files: { name: string | null }[] = []) =>
+  onGrillMessage({ kind: "grill message", grill: openGrillInThread("D1", `thread-${identifier}`)!.id, channel: "D1", ts: "1.1", threadTs: `thread-${identifier}`, text, files });
 
 const click = (grill: string, action: "approve" | "reject" | "keep-grilling") => onGrillButton({ kind: "grill button", grill, action, channel: "D1", messageTs: "7.7" });
 const grillFor = (identifier: string) => openGrillInThread("D1", `thread-${identifier}`)!.id;
@@ -117,6 +117,11 @@ describe("the grill queue", () => {
   it("takes Oscar's message in the thread to the grill's session", async () => {
     await say("REC-1", "why is this a smell?");
     expect(did).toEqual(["forward REC-1: why is this a smell?"]);
+  });
+
+  it("takes a message Oscar sent with a file to the session too, and says the file can't be seen", async () => {
+    await say("REC-1", "this screen", [{ name: "invoice.png" }]);
+    expect(did).toEqual([expect.stringMatching(/^forward REC-1: this screen\n\n\[Oscar sent 1 file with this message: invoice\.png\. You can't see it/)]);
   });
 
   it('sends the active grill to the back of the queue on "skip", and opens the next one\'s thread', async () => {

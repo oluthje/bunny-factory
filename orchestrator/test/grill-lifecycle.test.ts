@@ -48,6 +48,26 @@ describe("grillStep: Oscar's message", () => {
     expect(grillStep("warm", message("why is this a smell?"))).toEqual({ state: "warm", actions: [{ do: "forward", text: "why is this a smell?" }] });
   });
 
+  it("tells the session how many files Oscar sent with a message, by name, and that it can't see them", () => {
+    const [forward] = grillStep("warm", { kind: "message", text: "this screen", files: [{ name: "invoice.png" }, { name: "export.csv" }] }).actions;
+    expect(forward).toEqual({
+      do: "forward",
+      text: "this screen\n\n[Oscar sent 2 files with this message: invoice.png, export.csv. You can't see them: the runner can't reach Slack. Tell him so, and ask for what you need from them as text.]",
+    });
+  });
+
+  it("tells the session of a file sent with no text, and of one Slack gave no name for", () => {
+    expect(grillStep("warm", { kind: "message", text: "", files: [{ name: null }] }).actions).toEqual([
+      { do: "forward", text: "[Oscar sent 1 file with this message. You can't see it: the runner can't reach Slack. Tell him so, and ask for what you need from it as text.]" },
+    ]);
+    const [forward] = grillStep("warm", { kind: "message", text: "", files: [{ name: "a.png" }, { name: null }, { name: null }] }).actions;
+    expect(forward).toMatchObject({ text: expect.stringContaining("[Oscar sent 3 files with this message: a.png and 2 with no name.") });
+  });
+
+  it('still skips on "skip" sent with a file', () => {
+    expect(grillStep("warm", { kind: "message", text: "skip", files: [{ name: "a.png" }] }).state).toBe("queued");
+  });
+
   it("says it's waking up, starts the runner and then forwards, for a grill whose runner is stopped", () => {
     expect(grillStep("stopped", message("hi"))).toEqual({
       state: "starting",

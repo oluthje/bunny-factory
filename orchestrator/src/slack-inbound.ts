@@ -14,8 +14,15 @@ import type { GrillButton } from "./grill-lifecycle.ts";
  */
 export type SlackDm = { kind: "dm"; channel: string; ts: string; threadTs: string | null; text: string };
 
-/** A message Oscar sent in a grill's thread. `grill` is the grill's id, `threadTs` its thread. */
-export type GrillMessage = { kind: "grill message"; grill: string; channel: string; ts: string; threadTs: string; text: string };
+/** A file Oscar sent with a message: its name, or null when Slack's event doesn't carry one. */
+export type SlackFile = { name: string | null };
+
+/**
+ * A message Oscar sent in a grill's thread. `grill` is the grill's id, `threadTs` its thread, and
+ * `files` the files he sent with it, which the grill's session can't read: only that they were sent
+ * reaches it (grill-lifecycle.ts).
+ */
+export type GrillMessage = { kind: "grill message"; grill: string; channel: string; ts: string; threadTs: string; text: string; files: SlackFile[] };
 
 /**
  * Oscar's click on one of the buttons under a settled grill (grill-decision.ts posts them).
@@ -65,13 +72,23 @@ export function slackInbound(
   const event = payload.event as Record<string, unknown>;
   if (event.type !== "message" || event.channel_type !== "im") return ignored("not a DM");
   // The bot's own replies come back as events, and so do edits and deletions (a subtype, no user).
-  if (event.bot_id || event.subtype) return ignored("not a message from a person");
+  // The one subtype that is a message Oscar wrote is `file_share`: a message he sent with files.
+  if (event.bot_id || (event.subtype && event.subtype !== "file_share")) return ignored("not a message from a person");
   if (event.user !== oscar) return ignored("another user");
   if (typeof event.channel !== "string" || typeof event.ts !== "string") return ignored("unreadable");
   const message = { channel: event.channel, ts: event.ts, text: typeof event.text === "string" ? event.text : "" };
   if (typeof event.thread_ts !== "string") return { kind: "dm", ...message, threadTs: null };
   const grill = grillOf(event.channel, event.thread_ts);
-  return grill === null ? { kind: "dm", ...message, threadTs: event.thread_ts } : { kind: "grill message", grill, ...message, threadTs: event.thread_ts };
+  return grill === null ? { kind: "dm", ...message, threadTs: event.thread_ts } : { kind: "grill message", grill, ...message, threadTs: event.thread_ts, files: files(event.files) };
+}
+
+/** The files a message was sent with, one per file. */
+function files(sent: unknown): SlackFile[] {
+  if (!Array.isArray(sent)) return [];
+  return sent.map((file: unknown) => {
+    const name = (file as { name?: unknown } | null)?.name;
+    return { name: typeof name === "string" && name !== "" ? name : null };
+  });
 }
 
 /**
