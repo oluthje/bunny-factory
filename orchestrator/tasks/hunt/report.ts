@@ -1,67 +1,44 @@
-// What a hunt run posts, rendered from its structured result (result.ts): the summary comment on the
-// hunt ticket, a row per flow with its class, result and evidence, then each defect in full, the
-// known defects that reproduced or no longer do, the nitpicks, the open questions, what needs a
-// human, and the commits tested. Each part is its own function, so filing defects as tickets can
-// swap the defects section for links and reuse `renderDefect` for a ticket's body. Evidence links
-// are qa's (tasks/qa/report.ts). Pure: no I/O, so it is unit-tested in report.test.ts.
+// What a hunt run posts on its own ticket, rendered from its structured result (result.ts): the
+// summary comment, a row per flow with its class, result and evidence or ticket, each defect linked to
+// the ticket filed for it or commented on, the known defects that reproduced or no longer do, the
+// nitpicks, the open questions, what needs a human, and the commits tested. What is filed and
+// commented elsewhere is ticket.ts. Evidence links are qa's (tasks/qa/report.ts). Pure: no I/O, so
+// it is unit-tested in report.test.ts.
 import type { KnownDefect } from "../qa/defects.ts";
-import { cell, images, links, testedOn, type Uploads } from "../qa/report.ts";
+import { cell, links, testedOn, type Uploads } from "../qa/report.ts";
 import type { Defect, Flow, HuntResult } from "./result.ts";
 
 /** The known defects the run was given, by reference. */
 export type Known = ReadonlyMap<string, KnownDefect>;
 
-const SOURCE_NAMES = {
-  docs: "the docs",
-  schema: "api/schema.graphql",
-  invariants: "the invariant list",
-  spec: "a spec",
-} as const;
-
-/** An Expected's source in words: a reference in code, or for arithmetic and consistency, the reason. */
-export function sourceWords(source: Defect["source"]): string {
-  switch (source.kind) {
-    case "ticket":
-      return `ticket ${source.ref}`;
-    case "arithmetic":
-    case "consistency":
-      return `${source.kind}: ${source.ref}`;
-    default:
-      return `${SOURCE_NAMES[source.kind]}, \`${source.ref}\``;
-  }
-}
-
 const knownLink = (k: KnownDefect) => `[${k.ref}](${k.url})`;
 
 /**
- * A defect in full, for a reader who comes to it cold: the summary, its tier and area, a known
- * ticket it matched, Steps, Expected with its source, Actual, the numbers that disagree, its
- * pictures, the evidence a file per line, where in the code, how often it reproduced, and whether
- * account fast forward reached it. Lines, without a heading: the summary numbers them.
+ * Where each defect the run hit is on Linear, by its position in `defects`: the ticket filed for it
+ * (`filed`, a regression too), or the ticket it was commented on, an open known defect or one another
+ * run filed meanwhile.
  */
-export function renderDefect(d: Defect, uploads: Uploads, known: Known): string[] {
+export type DefectTicket = { identifier: string; url: string; filed: boolean };
+
+const ticketLink = (t: DefectTicket) => `[${t.identifier}](${t.url})`;
+
+/** How a defect reached Linear, in a few words: filed, a regression, or a comment on an existing ticket. */
+function defectWords(d: Defect, t: DefectTicket, known: Known): { lead: string; how: string } {
   const match = d.knownAs ? known.get(d.knownAs) : undefined;
-  const lines = [d.summary.trim(), "", `**Tier:** ${d.tier} · **Area:** ${d.area}`];
-  if (match) lines.push("", match.done ? `Regression of ${knownLink(match)}.` : `Known: ${knownLink(match)}, still reproduces.`);
-  lines.push("", "**Steps**", "", ...d.steps.map((s, i) => `${i + 1}. ${s}`));
-  lines.push("", `**Expected:** ${d.expected} (Source: ${sourceWords(d.source)})`, "", `**Actual:** ${d.actual}`);
-  if (d.numbers.length) lines.push("", "| Where | Number |", "|---|---|", ...d.numbers.map((n) => `| ${cell(n.surface)} | ${cell(n.value)} |`));
-  const shown = images(d.evidence, uploads);
-  if (shown.length) lines.push("", ...shown);
-  lines.push("", "**Evidence**", "", ...d.evidence.map((e) => `- ${links([e], uploads)}`));
-  lines.push("", `**Where:** ${d.where.length ? d.where.map((w) => `\`${w}\``).join(", ") : "Not found"}`, `**Reproduced:** ${d.reproduced}`);
-  if (d.fastForward) lines.push("Reproduced under account fast forward.");
-  if (d.labels.length) lines.push(`**Labels:** ${d.labels.join(", ")}`);
-  if (d.agentNotes.trim()) lines.push("", "+++ Agent notes", "", d.agentNotes.trim(), "", "+++");
-  return lines;
+  if (t.filed) return match ? { lead: "Regression", how: `filed, a regression of ${knownLink(match)}` } : { lead: "New", how: "filed" };
+  return match ? { lead: "Known", how: "known, commented" } : { lead: "Filed meanwhile", how: "filed meanwhile by another run, commented" };
 }
 
-function resultCell(f: Flow, defects: readonly Defect[]): string {
+function resultCell(f: Flow, defects: readonly Defect[], tickets: readonly DefectTicket[], known: Known): string {
   switch (f.result) {
     case "passed":
       return f.knownAs ? `✅ Passed · ${f.knownAs} no longer reproduces` : "✅ Passed";
-    case "defect":
-      return `❌ Defect ${f.defect} (${defects[f.defect! - 1]!.tier})`;
+    case "defect": {
+      const d = defects[f.defect! - 1]!;
+      const t = tickets[f.defect! - 1]!;
+      const { lead } = defectWords(d, t, known);
+      return `❌ ${lead}: ${ticketLink(t)}${t.filed ? "" : ", still reproduces"} (${d.tier})`;
+    }
     case "blocked":
       return `⛔ Blocked: ${f.blockedBy}`;
     case "not-reached":
@@ -72,18 +49,21 @@ function resultCell(f: Flow, defects: readonly Defect[]): string {
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The table: a row per flow with its class, result and evidence. */
-export function renderFlows(result: HuntResult, uploads: Uploads): string {
+export function renderFlows(result: HuntResult, tickets: readonly DefectTicket[], uploads: Uploads, known: Known): string {
   return [
     "| Flow | Class | Result | Evidence |",
     "|---|---|---|---|",
-    ...result.flows.map((f) => `| ${cell(f.name)} | ${f.class} | ${cell(resultCell(f, result.defects))} | ${cell(links(f.evidence, uploads))} |`),
+    ...result.flows.map((f) => `| ${cell(f.name)} | ${f.class} | ${cell(resultCell(f, result.defects, tickets, known))} | ${cell(links(f.evidence, uploads))} |`),
   ].join("\n");
 }
 
-/** Every defect in full, numbered as the rows name them. */
-export function renderDefects(result: HuntResult, uploads: Uploads, known: Known): string {
-  const defects = result.defects.map((d, i) => [`#### ${i + 1}. ${d.title}`, "", ...renderDefect(d, uploads, known)].join("\n"));
-  return section("Defects", defects.join("\n\n"));
+/** Every defect, numbered as the rows name them, linked to its ticket. */
+export function renderDefects(result: HuntResult, tickets: readonly DefectTicket[], known: Known): string {
+  const lines = result.defects.map((d, i) => {
+    const t = tickets[i]!;
+    return `${i + 1}. ${ticketLink(t)}: ${d.title} · ${d.tier} · ${defectWords(d, t, known).how}`;
+  });
+  return section("Defects", lines.join("\n"));
 }
 
 /** The known defects the run checked: the ones that reproduced, then the ones that no longer do. Null when it checked none. */
@@ -105,8 +85,19 @@ export function renderKnown(result: HuntResult, uploads: Uploads, known: Known):
 const section = (heading: string, body: string) => `### ${heading}\n\n${body || "None."}`;
 
 /** The summary comment on the hunt ticket. */
-export function renderSummary(args: { invariant: string; result: HuntResult; uploads: Uploads; known: Known; branch: string; shas: Record<string, string> }): string {
-  const { invariant, result, uploads, known, branch, shas } = args;
+export function renderSummary(args: {
+  invariant: string;
+  result: HuntResult;
+  uploads: Uploads;
+  known: Known;
+  /** Each defect's ticket, by its position in `defects`. */
+  tickets: readonly DefectTicket[];
+  branch: string;
+  shas: Record<string, string>;
+}): string {
+  const { invariant, result, uploads, known, tickets, branch, shas } = args;
+  // Each ticket once: two defects can match the same known one.
+  const distinct = (filed: boolean) => new Set(tickets.filter((t) => t.filed === filed).map((t) => t.identifier)).size;
   const flows = (r: Flow["result"]) => result.flows.filter((f) => f.result === r).length;
   const head = [
     `**Hunt** of \`${invariant}\` on \`${branch}\`: ${count(result.flows.length, "flow")}`,
@@ -114,6 +105,8 @@ export function renderSummary(args: { invariant: string; result: HuntResult; upl
     `${flows("defect")} hit a defect`,
     `${flows("blocked")} blocked`,
     `${flows("not-reached")} not reached`,
+    count(distinct(true), "ticket filed", "tickets filed"),
+    `${distinct(false)} known still ${distinct(false) === 1 ? "reproduces" : "reproduce"}`,
     count(result.nitpicks.length, "nitpick"),
     count(result.openQuestions.length, "open question"),
   ].join(" · ");
@@ -124,8 +117,8 @@ export function renderSummary(args: { invariant: string; result: HuntResult; upl
   const questions = result.openQuestions.map((q, i) => `${i + 1}. **${q.question}** The run saw: ${q.saw}`);
   return [
     head,
-    renderFlows(result, uploads),
-    renderDefects(result, uploads, known),
+    renderFlows(result, tickets, uploads, known),
+    renderDefects(result, tickets, known),
     renderKnown(result, uploads, known),
     section("Nitpicks", nitpicks.join("\n")),
     section("Open questions", questions.join("\n")),

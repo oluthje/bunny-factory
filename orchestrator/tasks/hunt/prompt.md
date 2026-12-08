@@ -117,7 +117,7 @@ The calls you made with no human to ask, one line each, or `None.`
 
 Add a `## Gaps` section at the end if the runner stopped you from checking something.
 
-After you exit, the factory starts a fresh session with your findings and asks for them as structured output. It uploads your evidence and posts a summary comment here: a row per flow, each defect in full, the known defects, the nitpicks, the open questions and what needs a human. With any open question, the ticket waits on Oscar.
+After you exit, the factory starts a fresh session with your findings and asks for them as structured output. It uploads your evidence, files a Bug ticket for each new defect and each regression from your defect's section as you wrote it, comments on each open known defect that reproduced or no longer does, and posts a summary comment here: a row per flow, each defect linked to its ticket, the known defects, the nitpicks, the open questions and what needs a human. With any open question, the ticket waits on Oscar.
 
 ## Finish line
 

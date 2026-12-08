@@ -21,5 +21,5 @@ Each task's prompt, `orchestrator/tasks/<task>/prompt.md`, is its run's one entr
 
 - [README.md](README.md): operating the factory on Fly: the `fac` CLI (`status`, `start`, `stop`, `deepen`), deploys, disk pruning and the cutover.
 - [docs/services.md](docs/services.md): which product fills each service slot, and how a run flows through them.
-- [docs/hunt-design.md](docs/hunt-design.md): the agreed design for the `hunt` task and the bar that separates a defect from a nitpick; filing defects as tickets is not built yet.
+- [docs/hunt-design.md](docs/hunt-design.md): the agreed design for the `hunt` task and the bar that separates a defect from a nitpick; built, filing a ticket per defect included, and the first hunt not run yet.
 - [docs/daytona-stack-best-practices.md](docs/daytona-stack-best-practices.md): research notes on running a full web-app dev stack in Daytona sandboxes for coding agents.
