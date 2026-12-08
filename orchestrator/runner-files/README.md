@@ -34,6 +34,7 @@ Permissions stay on the command line (`--dangerously-skip-permissions` in `src/f
 | `factory-stack` | Reference for the Bunny stack in the runner: repos, services, specs, login, runner gaps | `implement`, `review`, `explore`, `resolve`, `fix-ci`, `qa` (its walkers) |
 | `factory-capture` | How to take screenshots and videos (Playwright browser, with cursor and subtitles, or screen recording, with its scripts), and check them | `implement`, `qa` (its walkers) |
 | `factory-evidence` | Before-and-after screenshots or videos for a visual change, taken as `factory-capture` says | `implement` |
+| `factory-qa-risk` | The bar: grades a reproduced failure as a defect (Critical, Core), a nitpick (Contained, Cosmetic) or an open question; the customer-reachable rule, account fast forward and "Expected cites its source"; the classes where money breaks | `hunt` (not built yet) |
 | `implement`, `tdd`, `codebase-design` | Matt Pocock's skills, copied from `~/development/.claude/skills` on 2026-11-18 | `implement`; `codebase-design` also `deepen-scan`, `deepen-refute` |
 | `code-review` | Matt Pocock's, same copy | `implement`, `review` |
 | `improve-codebase-architecture` | Matt Pocock's, copied from `.agents/skills` on 2026-11-20 (`skills-lock.json` has the commit) | `deepen-scan`, `deepen-refute` (only its `HTML-REPORT.md`) |
