@@ -66,5 +66,13 @@ export const config = {
    * Unset, the endpoint answers 404 and only the backstop picks tickets up.
    */
   linearWebhookSecret: process.env.LINEAR_WEBHOOK_SECRET || null,
+  /**
+   * The Bunny Factory Slack app's signing secret, and Oscar's Slack user ID: the only user the bot
+   * listens to. With either unset, /webhooks/slack (src/slack-webhook.ts) answers 404.
+   */
+  slackSigningSecret: process.env.SLACK_SIGNING_SECRET || null,
+  slackOscarUserId: process.env.SLACK_OSCAR_USER_ID || null,
+  /** The app's Bot User OAuth Token (xoxb-…), which the orchestrator posts with (src/slack.ts). */
+  slackBotToken: () => required("SLACK_BOT_TOKEN"),
   daytonaApiKey: () => required("DAYTONA_API_KEY"),
 };

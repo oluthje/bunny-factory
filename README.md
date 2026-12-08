@@ -37,3 +37,7 @@ A run deletes its inputs (`in/`, a bundle of every repo, about 350 MB) once it h
 ## Setting up Fly from scratch
 
 [orchestrator/scripts/fly-cutover.sh](orchestrator/scripts/fly-cutover.sh) walks through the steps only a human can do: stopping the local orchestrator, creating the app, volume and secrets, the first deploy, copying `factory.db` up, syncing Inngest Cloud, and the deploy token for GitHub. Run it from the repo root.
+
+## The Slack bot
+
+Oscar DMs the Bunny Factory Slack app, and Slack's Events API calls `/webhooks/slack` on the orchestrator, which listens to him only. [orchestrator/scripts/slack-bot-setup.sh](orchestrator/scripts/slack-bot-setup.sh) walks through the setup: the signing secret and Oscar's member ID (in `.env` and as Fly secrets), the app's scopes, and the events and buttons URLs. Run it from the repo root, after a deploy that has the endpoint.
