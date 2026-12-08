@@ -1,10 +1,9 @@
 // `deepen-scan` scans the codebase as a whole, read-only on origin/main, for candidates:
-// deepenings that would turn shallow modules into deep ones. Its ticket is filed by its clock or
-// by `fac deepen` (ticket.ts), not by a human. The run ends with a candidates file and an HTML
+// deepenings that would turn shallow modules into deep ones. Its ticket is filed by `fac deepen`
+// (ticket.ts), not by a human: refactor-scan took its clock over. The run ends with a candidates file and an HTML
 // report; the factory files one ticket per strong candidate, up to the cap, each queued for
 // deepen-refute, reports on the scan's ticket and closes it. The tree of its prompt is in
 // tasks/README.md.
-import { config } from "../../src/config.ts";
 import { CANDIDATE_LABEL, taskLabel } from "../../src/labels.ts";
 import { closeTicket, createTicket, ticketComments, ticketsWithLabel, uploadFile } from "../../src/linear.ts";
 import { isFactoryComment } from "../../src/logic.ts";
@@ -12,7 +11,6 @@ import { finish, passResult, type Outcome, type Prepared, type RunContext, type 
 import { latestConclusion, recommendation } from "../deepen-refute/conclusion.ts";
 import { candidateTicket, candidatesRetryPrompt, parseScanResult, renderEarlier, scanReport, scanResultJsonSchema, toFile, type Earlier } from "./candidates.ts";
 import { CANDIDATES, promptVars, REPORT } from "./prompt.ts";
-import { scanTicket, undecided, UNDECIDED_CAP } from "./ticket.ts";
 
 export const deepenScan: Task = {
   skills: ["factory-rules", "improve-codebase-architecture", "codebase-design"],
@@ -22,20 +20,11 @@ export const deepenScan: Task = {
   branch: "none", // reads origin/<base>, main unless the ticket is in a bulk batch; nothing it commits is pushed
   base: null,
   timeLimitMinutes: 40,
-  clock: { cron: config.deepenScanCron, ticket: clockTicket },
+  clock: null, // refactor-scan took its clock over; `fac deepen` still files its ticket
   onBulkParent: false,
   prepare,
   watch: null,
 };
-
-/** The clock's throttle: no new scan while candidates pile up undecided. `fac deepen` has none. */
-async function clockTicket(now: Date): Promise<{ title: string; description: string } | { skip: string }> {
-  const waiting = undecided(await ticketsWithLabel(CANDIDATE_LABEL));
-  if (waiting.length >= UNDECIDED_CAP) {
-    return { skip: `${waiting.length} candidates wait undecided (${waiting.map((t) => t.identifier).join(", ")}); the cap is ${UNDECIDED_CAP}.` };
-  }
-  return scanTicket(now, config.timeZone, "");
-}
 
 /** Every candidate proposed so far, with how it fared: the scan's memory of earlier scans. */
 async function earlierCandidates(): Promise<Earlier[]> {
