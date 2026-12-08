@@ -12,18 +12,19 @@
 // - `refactor`: files a refactor-scan ticket, the one its clock files (tasks/refactor-scan/ticket.ts),
 //   with the rest of the line as the direction to look in. pick-up-tickets starts the run from its label.
 // - `deepen`: the same for a deepen-scan ticket, which has no clock (tasks/deepen-scan/ticket.ts).
-// - `grill <ticket>`: opens a grill about the ticket: a thread in Oscar's DM with the bot, and a
-//   runner, started here (src/grill-runtime.ts). It prints what the start took. `grill <ticket> --end`
-//   ends it and deletes its runner. `grill` alone lists the open grills and the last starts' numbers.
+// - `grill <ticket>`: puts the ticket in the grill queue by labelling it `oscar-factory:grill`; the
+//   orchestrator's server queues its grill and promotes it in its turn (src/grill-queue.ts).
+//   `grill <ticket> --end` takes the label off, which ends its grill and deletes its runner.
+//   `grill` alone lists the open grills, in queue order, and the last starts' numbers.
 // The screen `status` prints is rendered by src/status.ts.
 import { config } from "../src/config.ts";
-import { closeIfOpen, getFactoryState, grillStartsRecent, openGrillForTicket, openGrills, runsFinished, runsOpen, setFactoryState } from "../src/db/index.ts";
+import { closeIfOpen, getFactoryState, grillStartsRecent, lastGrillStart, openGrillForTicket, openGrills, runsFinished, runsOpen, setFactoryState } from "../src/db/index.ts";
 import { volumeSpace } from "../src/disk.ts";
 import { renderGrills } from "../src/grill.ts";
-import { endGrill, openGrill } from "../src/grill-runtime.ts";
+import { holdsThePlace } from "../src/grill-lifecycle.ts";
 import { inngest, LINEAR_CHANGED, RUN_STOP } from "../src/inngest.ts";
-import { taskLabel } from "../src/labels.ts";
-import { createTicket } from "../src/linear.ts";
+import { GRILL_LABEL, taskLabel } from "../src/labels.ts";
+import { applyLabels, createTicket, ticketByIdentifier } from "../src/linear.ts";
 import { plural, sandboxName } from "../src/logic.ts";
 import { deleteSandbox, snapshotCreatedAt } from "../src/sandbox.ts";
 import { renderStatus, type StatusInput } from "../src/status.ts";
@@ -61,6 +62,13 @@ async function status(): Promise<void> {
         createdAt: r.createdAt,
         finishedAt: r.finishedAt!,
         prUrls: r.prUrls,
+      })),
+      grills: openGrills().map((g) => ({
+        ticket: g.ticketIdentifier,
+        state: g.state,
+        queuedAt: g.queuedAt,
+        lastActiveAt: g.lastActiveAt,
+        stackReady: holdsThePlace(g.state) ? ((start) => (start ? start.stackSeconds !== null : null))(lastGrillStart(g.id)) : null,
       })),
       lastPolledAt,
       disk: volumeSpace(),
@@ -105,26 +113,25 @@ async function scan(task: "refactor-scan" | "deepen-scan", direction: string): P
 }
 
 /**
- * `fac grill`: with no ticket, the open grills and the last starts; with one, opens its grill and
- * starts the runner; with `--end`, ends it. A grill doesn't wait for a slot or for `fac start`: it
- * isn't a run.
+ * `fac grill`: with no ticket, the open grills and the last starts; with one, labels it
+ * `oscar-factory:grill`, which queues its grill; with `--end`, takes the label off, which ends it.
+ * The orchestrator's server does the rest, as for a ticket labelled in Linear. A grill doesn't wait
+ * for a slot or for `fac start`: it isn't a run.
  */
 async function grill(ticket: string | undefined, end: boolean): Promise<void> {
   if (!ticket) return console.log(renderGrills({ grills: openGrills(), starts: grillStartsRecent(20), now: new Date() }));
-  const identifier = ticket.toUpperCase();
+  const found = await ticketByIdentifier(ticket.toUpperCase());
+  if (!found) throw new Error(`There's no ticket ${ticket.toUpperCase()}`);
+  const open = openGrillForTicket(found.identifier);
   if (end) {
-    const open = openGrillForTicket(identifier);
-    if (!open) return console.log(`${identifier} has no open grill.`);
-    await endGrill(open.id, "_This grill has ended, and its runner is deleted._");
-    return console.log(`Ended ${identifier}'s grill and deleted its runner.`);
+    await applyLabels(found.id, { add: [], remove: [GRILL_LABEL] });
+    return console.log(open ? `Took ${GRILL_LABEL} off ${found.identifier}: its grill ends and its runner is deleted within seconds, once Linear's webhook arrives.` : `${found.identifier} has no open grill; ${GRILL_LABEL} is off it.`);
   }
-  console.log(`Opening a grill about ${identifier}: a thread in Slack, then its runner. The runner's first start takes a while.`);
-  const { start } = await openGrill(identifier);
-  console.log(
-    `The runner is up and its agent server answers: ${start.readySeconds} s from the start ` +
-      `(runner ${start.runnerSeconds}, set-up ${start.setUpSeconds}, server ${start.serverSeconds}). ` +
-      "The stack boots behind it; `fac grill` shows when it was ready. Talk in the thread.",
-  );
+  if (open) return console.log(`${found.identifier} already has a grill: ${open.state}.`);
+  await applyLabels(found.id, { add: [GRILL_LABEL], remove: [] });
+  const ahead = openGrills().length;
+  console.log(`Labelled ${found.identifier} ${GRILL_LABEL}: its grill is queued within seconds, once Linear's webhook arrives, ${ahead ? `behind ${plural(ahead, "grill")}` : "and its thread opens in Slack at once"}.`);
+  if (config.poll !== "on") console.log("⚠ FACTORY_POLL isn't `on` on this machine, so it grills nothing.");
 }
 
 const [command, ...flags] = process.argv.slice(2);

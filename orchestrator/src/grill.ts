@@ -1,44 +1,18 @@
-// A grill's runtime, decided: what Oscar's message needs before it reaches the session, which
-// runners to stop for being idle, what a cold start took, and what the session and Oscar are told.
-// Pure: no I/O, and the clock is passed in. grill-runtime.ts does the I/O around it: the runner
-// (sandbox.ts), the session on it (grill-session.ts), Slack (slack.ts, with grill-stream.ts
-// deciding how a reply streams) and the grills table (db/).
+// A grill's runtime, decided: what a cold start took, how many runs a warm grill leaves room for,
+// and what the session and Oscar are told. Pure: no I/O, and the clock is passed in.
+// grill-runtime.ts does the I/O around it: the runner (sandbox.ts), the session on it
+// (grill-session.ts), Slack (slack.ts, with grill-stream.ts deciding how a reply streams) and the
+// grills table (db/).
 //
 // A grill is not a run (docs/glossary.md): it has no task and no Inngest function, and its runner
-// outlives every message. This file holds only what the runtime needs; the queue and the rest of a
-// grill's life (approving, rejecting) aren't here yet.
+// outlives every message. The states a grill moves through, and the queue, are in
+// grill-lifecycle.ts.
+import { IDLE_MINUTES, inQueueOrder, type GrillState } from "./grill-lifecycle.ts";
 
-/**
- * Where a grill's runner is. `starting`: being created or started. `warm`: started, its agent
- * server answering. `stopped`: stopped for being idle, or not created yet. `done`: the grill ended
- * and its runner is deleted.
- */
-export type GrillState = "starting" | "warm" | "stopped" | "done";
-
-/** A warm grill's runner is stopped after this long with no message from Oscar and no reply being written. */
-export const IDLE_MINUTES = 10;
 /** Daytona archives a grill's runner this long after it stopped, which frees its disk quota. */
 export const ARCHIVE_MINUTES = 24 * 60;
 /** The port the agent server listens on, on the runner (runner-files/grill-server/server.mjs). */
 export const GRILL_PORT = 8787;
-
-/** What Oscar is told at once when his message finds the runner stopped. */
-export const WAKING = "_waking up…_";
-
-/**
- * What Oscar's message needs before it reaches the session: something to tell him first, and then
- * a runner to `wake`, a start already under way to `wait` for, or nothing (`forward`).
- */
-export function messagePlan(state: Exclude<GrillState, "done">): { first: string | null; then: "forward" | "wake" | "wait" } {
-  if (state === "warm") return { first: null, then: "forward" };
-  return { first: WAKING, then: state === "stopped" ? "wake" : "wait" };
-}
-
-/** The grills whose runner to stop now: warm, idle for IDLE_MINUTES, and not `busy` writing a reply. */
-export function idleGrills<G extends { id: string; state: GrillState; lastActiveAt: string }>(grills: readonly G[], now: Date, busy: ReadonlySet<string>): G[] {
-  const before = now.getTime() - IDLE_MINUTES * 60_000;
-  return grills.filter((g) => g.state === "warm" && !busy.has(g.id) && Date.parse(g.lastActiveAt) <= before);
-}
 
 /** One start of a grill's runner, in seconds from the moment the orchestrator asked for it. */
 export type ColdStart = {
@@ -85,10 +59,21 @@ export const statusFor = (tool: string | null): string => (tool ? `is working ($
 
 export type GrillTicket = { identifier: string; title: string; url: string; description: string };
 
-/** The message that opens a grill's thread in Oscar's DM with the bot (Slack's mrkdwn). */
-export function openingMessage(ticket: Pick<GrillTicket, "identifier" | "title" | "url">): string {
-  return `*Grill:* <${ticket.url}|${ticket.identifier}> ${ticket.title}\nReply in this thread to talk about it.`;
+/** Slack takes 12,000 characters of markdown in one message: the report card gets most of them. */
+const REPORT_CARD_MAX = 10_000;
+
+/**
+ * The message that opens a grill's thread in Oscar's DM with the bot, in markdown: the ticket, then
+ * its report card (the candidate ticket's description), cut when Slack wouldn't take it whole.
+ */
+export function openingMessage(ticket: GrillTicket): string {
+  const card = ticket.description.trim();
+  const shown = card.length > REPORT_CARD_MAX ? `${card.slice(0, REPORT_CARD_MAX).trimEnd()}…\n\n_The rest is on the ticket._` : card;
+  return [`**Grill:** [${ticket.identifier}](${ticket.url}) ${ticket.title}`, ...(shown ? [shown] : []), `_Reply in this thread to talk about it. "skip" sends it to the back of the queue._`].join("\n\n");
 }
+
+/** What a grill's thread is told when the grill, skipped earlier, is up again. */
+export const BACK = "_This grill is up again. Reply here to go on._";
 
 /**
  * What the session is told on top of Claude Code's own system prompt: who it's talking to, the
@@ -125,17 +110,17 @@ export function grillRunnerName(identifier: string, grillId: string): string {
   return `oscar-factory-grill-${identifier}-${grillId.slice(0, 8)}`.toLowerCase();
 }
 
-/** What `fac grill` prints with no ticket: the open grills, and the last starts with what each took (times in UTC). */
+/** What `fac grill` prints: the open grills, the active one first and then the queue, and the last starts with what each took (times in UTC). */
 export function renderGrills({
   grills,
   starts,
   now,
 }: {
-  grills: readonly { ticketIdentifier: string; state: GrillState; lastActiveAt: string }[];
+  grills: readonly { ticketIdentifier: string; state: GrillState; queuedAt: string; lastActiveAt: string }[];
   starts: readonly ({ ticketIdentifier: string; kind: "create" | "start"; startedAt: string; snapshot: string | null; stackSeconds: number | null } & ColdStart)[];
   now: Date;
 }): string {
-  const open = grills.map((g) => `  ${g.ticketIdentifier}  ${g.state}  last message ${Math.floor((now.getTime() - Date.parse(g.lastActiveAt)) / 60_000)}m ago`);
+  const open = inQueueOrder(grills).map((g) => `  ${g.ticketIdentifier}  ${g.state}${g.state === "queued" ? "" : `  last message ${Math.floor((now.getTime() - Date.parse(g.lastActiveAt)) / 60_000)}m ago`}`);
   const started = starts.map(
     (s) =>
       `  ${s.startedAt.slice(0, 16).replace("T", " ")}  ${s.ticketIdentifier}  ${s.kind.padEnd(6)}  ` +

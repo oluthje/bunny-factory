@@ -1,15 +1,16 @@
 // The digest: the hourly Slack DM listing everything waiting on Oscar. Here: which notification a
 // run's end records, and the DM that the unsent notifications give at a given time, or none.
 // Pure: no I/O, so it is unit-tested in test/digest.test.ts. Its neighbours: db/index.ts keeps the
-// notification rows, task.ts and sweeps/bulk-batches.ts record them, and functions/digest.ts is the
-// clock that sends the DM (slack.ts) and marks the rows sent.
+// notification rows, task.ts, sweeps/bulk-batches.ts and grill-queue.ts record them, and
+// functions/digest.ts is the clock that sends the DM (slack.ts) and marks the rows sent.
 
 /**
  * What a notification is about, and so its section of the digest:
  * - `needs-merge`: a run ended with the ticket's PRs waiting only on Oscar's review (`human-review`).
  * - `refactor-ready`: a bulk branch's PR into main is ready for review.
  * - `held`: a run ended waiting on Oscar for any other reason (`human`), a failed run included.
- * - `grill-reminder`: nothing records one yet; it has the digest's last section, with the grill queue.
+ * - `grill-reminder`: the active grill has had no message for 2 days (grill-queue.ts). It has the
+ *   digest's last section, with the grill queue.
  */
 export type NotificationKind = "needs-merge" | "refactor-ready" | "held" | "grill-reminder";
 
@@ -71,9 +72,11 @@ export function inDigestHours(now: Date): boolean {
   return !["Sat", "Sun"].includes(part("weekday")) && hour >= DIGEST_HOURS.first && hour <= DIGEST_HOURS.last;
 }
 
-const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+/** Text made safe for Slack's mrkdwn. */
+export const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const link = (url: string, label: string) => `<${url}|${escape(label)}>`;
-const ticketLink = (identifier: string) => link(`https://linear.app/${LINEAR_WORKSPACE}/issue/${identifier}`, identifier);
+/** A ticket's identifier, linked to it in Linear, in Slack's mrkdwn. */
+export const ticketLink = (identifier: string) => link(`https://linear.app/${LINEAR_WORKSPACE}/issue/${identifier}`, identifier);
 const prLink = (url: string) => link(url, url.replace("https://github.com/", "").replace("/pull/", "#"));
 
 /** The reason's first line for Slack: Markdown links down to their labels, bold as Slack writes it, cut to length. */

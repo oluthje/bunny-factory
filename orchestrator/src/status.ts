@@ -1,8 +1,10 @@
 // What `fac status` prints (scripts/factory.ts): the factory's state, its runs in flight, the
-// last finished runs and the health checks, on one screen. Pure: the script gathers the input from
-// SQLite, the volume and Daytona; this only renders it. Unit-tested in test/status.test.ts.
+// grill queue, the last finished runs and the health checks, on one screen. Pure: the script
+// gathers the input from SQLite, the volume and Daytona; this only renders it. Unit-tested in
+// test/status.test.ts.
 import type { RunRow } from "./db/index.ts";
-import { DAY_MS as DAY, DISK_LOW, factoryMode, plural, type FactoryState, type VolumeSpace } from "./logic.ts";
+import { holdsThePlace, inQueueOrder, type GrillState } from "./grill-lifecycle.ts";
+import { DAY_MS as DAY, DISK_LOW, factoryMode, plural, span, type FactoryState, type VolumeSpace } from "./logic.ts";
 
 export type StatusInput = {
   now: Date;
@@ -15,6 +17,11 @@ export type StatusInput = {
   inFlight: { ticket: string; task: string; step: string | null; createdAt: string }[];
   /** The last finished runs, newest first. */
   recent: { ticket: string; task: string; status: RunRow["status"]; createdAt: string; finishedAt: string; prUrls: string[] | null }[];
+  /**
+   * Every open grill. `stackReady` says whether the Bunny stack has booted since the runner's last
+   * start; null when that start isn't known.
+   */
+  grills: { ticket: string; state: GrillState; queuedAt: string; lastActiveAt: string; stackReady: boolean | null }[];
   /** When pick-up-tickets last fetched tickets from Linear. */
   lastPolledAt: string | null;
   disk: VolumeSpace;
@@ -35,16 +42,6 @@ const PAT_WARN_DAYS = 7;
 
 const WARN = "⚠ ";
 const GB = 1024 ** 3;
-
-/** A span as `45s`, `12m`, `1h 15m`, `2h`, `2d 4h` or `3d`. */
-function span(ms: number): string {
-  const m = Math.floor(ms / 60_000);
-  if (m < 1) return `${Math.max(0, Math.floor(ms / 1000))}s`;
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
-  return h % 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${Math.floor(h / 24)}d`;
-}
 
 const since = (now: Date, iso: string) => now.getTime() - Date.parse(iso);
 
@@ -96,6 +93,19 @@ function healthLines(input: StatusInput): string[] {
   ]);
 }
 
+/** The grill queue: the active grill with its runner's state (warm, stopped, booting stack), then the queued ones in order. */
+function grillLines(input: StatusInput): string[] {
+  const open = inQueueOrder(input.grills);
+  if (open.length === 0) return ["Grills     none"];
+  const active = open.filter((g) => holdsThePlace(g.state)).length;
+  const rows = open.map((g) => {
+    if (g.state === "queued") return [g.ticket, "queued"];
+    const runner = g.state === "warm" && g.stackReady === false ? "warm, booting stack" : g.state;
+    return [g.ticket, runner, `last message ${span(since(input.now, g.lastActiveAt))} ago`];
+  });
+  return [`Grills     ${active} active, ${open.length - active} queued`, ...table(rows)];
+}
+
 export function renderStatus(input: StatusInput): string {
   const { now } = input;
   const inFlight = input.inFlight.length
@@ -117,6 +127,8 @@ export function renderStatus(input: StatusInput): string {
     "",
     `In flight  ${input.inFlight.length} of ${input.maxRuns}`,
     ...inFlight,
+    "",
+    ...grillLines(input),
     "",
     "Recent",
     ...recent,

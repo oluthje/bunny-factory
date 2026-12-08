@@ -13,7 +13,8 @@ const postMessage = vi.fn(async (_message: { channel: string; text: string; thre
 vi.mock("../src/slack.ts", () => ({ postMessage }));
 /** One grill is open, in the thread under 9.9. */
 const onGrillMessage = vi.fn(async (_message: object) => {});
-vi.mock("../src/grill-runtime.ts", () => ({ grillOf: (_channel: string, threadTs: string) => (threadTs === "9.9" ? "grill-1" : null), onGrillMessage }));
+vi.mock("../src/grill-runtime.ts", () => ({ grillOf: (_channel: string, threadTs: string) => (threadTs === "9.9" ? "grill-1" : null) }));
+vi.mock("../src/grill-queue.ts", () => ({ onGrillMessage }));
 
 const { HELP, receiveSlack, slackWebhookHandler } = await import("../src/slack-webhook.ts");
 

@@ -2,15 +2,17 @@
 // (server.ts), next to Linear's (linear-webhook.ts). Slack wants an answer within 3 s and sends the
 // delivery again otherwise, so the endpoint answers first and acts on the event afterwards.
 // slack-inbound.ts decides what a request means; slack.ts makes the calls to Slack, and
-// grill-runtime.ts takes a message in a grill's thread to the grill's session.
+// grill-queue.ts takes a message in a grill's thread to the grill: to its session, or, for "skip",
+// to the back of the queue.
 import type http from "node:http";
 import { config } from "./config.ts";
-import { grillOf, onGrillMessage } from "./grill-runtime.ts";
+import { onGrillMessage } from "./grill-queue.ts";
+import { grillOf } from "./grill-runtime.ts";
 import { slackInbound, type SlackDm, type SlackRequest } from "./slack-inbound.ts";
 import { postMessage } from "./slack.ts";
 
 /** The reply to a DM outside a grill's thread: the bot holds conversations only in those. */
-export const HELP = "I'm the Bunny factory's bot. I talk in a grill's thread: `fac grill <ticket>` opens one, and I answer there.";
+export const HELP = "I'm the Bunny factory's bot. I talk in a grill's thread: I open one for each ticket labelled `oscar-factory:grill`, one at a time, and answer there.";
 
 /** What to answer Slack with, and the work to do once it's answered. `after` never rejects. */
 export type SlackAnswer = { status: number; body: string; after: () => Promise<void> };

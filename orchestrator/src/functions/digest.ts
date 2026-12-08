@@ -1,11 +1,12 @@
 // The digest clock: on the hour, weekdays 08:00–18:00 in Copenhagen, sends Oscar one Slack DM of
 // the notifications no digest has carried yet, then marks them sent. src/digest.ts decides whether
-// there is a DM and what it says; this only reads the rows, posts (slack.ts) and marks. Its
-// neighbours: clock.ts has the clocks that file tickets; task.ts and sweeps/bulk-batches.ts record
-// the notifications.
+// there is a DM and what it says; this only reads the rows and the grill queue, posts (slack.ts)
+// and marks. Its neighbours: clock.ts has the clocks that file tickets; task.ts,
+// sweeps/bulk-batches.ts and grill-queue.ts record the notifications.
 import { config } from "../config.ts";
-import { markNotificationsSent, unsentNotifications } from "../db/index.ts";
+import { markNotificationsSent, openGrills, unsentNotifications } from "../db/index.ts";
 import { buildDigest, DIGEST_CRON } from "../digest.ts";
+import { grillQueueLines } from "../grill-lifecycle.ts";
 import { inngest } from "../inngest.ts";
 import { postMessage } from "../slack.ts";
 
@@ -20,8 +21,8 @@ export const digestClock = inngest.createFunction(
     step.run("send-digest", async () => {
       const oscar = config.slackOscarUserId;
       if (!config.slackBotToken || !oscar) return { sent: 0, skipped: "SLACK_BOT_TOKEN or SLACK_OSCAR_USER_ID isn't set." };
-      // The grill queue joins here once grills exist.
-      const digest = buildDigest({ now: new Date(), notifications: unsentNotifications(), grillQueue: [] });
+      const now = new Date();
+      const digest = buildDigest({ now, notifications: unsentNotifications(), grillQueue: grillQueueLines(openGrills(), now) });
       if (!digest) return { sent: 0, skipped: "Nothing to send now." };
       await postMessage({ channel: oscar, text: digest.text });
       markNotificationsSent(digest.sent);

@@ -27,7 +27,7 @@ The disposable machine a run executes on. Nothing on it survives the run: a run'
 _Avoid_: server, host, box, compute, sandbox
 
 **Grill**:
-A long-lived conversation between Oscar and an agent about one candidate, held in a Slack thread on its own runner, which ends when he approves or rejects the candidate. A grill is not a run: a run never waits for a human, and a grill does nothing but wait for one. It has no task, no trigger and no loop cap.
+A long-lived conversation between Oscar and an agent about one candidate, held in a Slack thread on its own runner, which ends when he approves or rejects the candidate. Grills are held one at a time: each open ticket labelled `oscar-factory:grill` has one, the **active** grill has the thread and the runner, and the rest wait in the **grill queue** in the order their tickets were filed. A grill is not a run: a run never waits for a human, and a grill does nothing but wait for one. It has no task, no trigger and no loop cap.
 _Avoid_: chat, session (the session is the agent's conversation on the runner), interview
 
 **Candidate**:
@@ -35,7 +35,7 @@ A refactor a scan proposes, filed as its own ticket. A refactor-scan run files i
 _Avoid_: suggestion, opportunity, proposal
 
 **Digest**:
-The hourly Slack DM listing everything waiting on Oscar: tickets that need his merge, bulk branches ready for review, and runs that failed or were held. Built from **notifications**, the rows the orchestrator records when a run ends waiting on him or a bulk branch's PR into main is ready. Sent on weekdays 08:00–18:00 Copenhagen time, and never for an hour with nothing new.
+The hourly Slack DM listing everything waiting on Oscar: tickets that need his merge, bulk branches ready for review, runs that failed or were held, and the grill queue with a reminder when the active grill has been silent for 2 days. Built from **notifications**, the rows the orchestrator records when a run ends waiting on him, a bulk branch's PR into main is ready, or a grill has gone silent. Sent on weekdays 08:00–18:00 Copenhagen time, and never for an hour with nothing new.
 _Avoid_: summary, report, alert
 
 ## QA

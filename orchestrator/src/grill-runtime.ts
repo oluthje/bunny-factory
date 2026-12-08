@@ -1,15 +1,14 @@
-// A grill's runtime, done: the I/O around grill.ts's decisions. It opens a grill's thread and
-// starts its runner (`openGrill`, from `fac grill`), takes each of Oscar's messages in the thread
-// to the session on the runner and streams the reply back (`onGrillMessage`, from
-// slack-webhook.ts), stops the runners of idle grills (`sweepGrills`, on a timer in
-// sweeps/index.ts), and ends a grill (`endGrill`). Its neighbours: sandbox.ts is Daytona,
-// grill-session.ts the wire to the agent server, slack.ts Slack, grill-stream.ts how a reply
-// streams, and db/ the grills and grill_starts tables.
+// A grill's runtime, done: the runner and the session on it, and the I/O around them. It opens a
+// grill's thread (`openThread`), starts, stops and deletes its runner (`startRunner`, `stopRunner`,
+// `deleteRunner`), takes a message to the session on the runner and streams the reply back
+// (`forward`), and stops the runners of idle grills (`sweepGrills`, on a timer in sweeps/index.ts).
+// Each of those is one action of a grill's lifecycle: grill-lifecycle.ts decides which to take, and
+// grill-queue.ts calls them, one piece of a grill's work at a time (`inTurn`). Its other
+// neighbours: sandbox.ts is Daytona, grill-session.ts the wire to the agent server, slack.ts Slack,
+// grill-stream.ts how a reply streams, and db/ the grills and grill_starts tables.
 //
-// Two processes use it: the orchestrator's server, and `fac grill` (scripts/factory.ts) beside it
-// on the same machine. They share only SQLite, so a grill's state is moved there with `moveGrill`,
-// which only one of them wins, and the connection to a runner is re-read from Daytona by whichever
-// needs it. Within the server, one grill's work runs one piece at a time (`inTurn`).
+// A grill's state is in SQLite and moved with `moveGrill`, which only one mover wins, and the
+// connection to a runner is re-read from Daytona by whichever process needs it.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -17,16 +16,16 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { Sandbox } from "@daytonaio/sdk";
 import { config } from "./config.ts";
-import { getGrill, lastGrillStart, moveGrill, openGrillForTicket, openGrillInThread, openGrills, recordGrill, recordGrillStart, recordStackSeconds, touchGrill, updateGrill, type GrillRow, type GrillStartRow } from "./db/index.ts";
-import { ARCHIVE_MINUTES, coldStart, GRILL_PORT, grillRunnerName, grillSystemPrompt, idleGrills, messagePlan, openingMessage, statusFor } from "./grill.ts";
+import { getGrill, lastGrillStart, moveGrill, openGrillInThread, openGrills, recordGrillStart, recordStackSeconds, touchGrill, updateGrill, type GrillRow } from "./db/index.ts";
+import { ARCHIVE_MINUTES, BACK, coldStart, GRILL_PORT, grillRunnerName, grillSystemPrompt, openingMessage, statusFor } from "./grill.ts";
+import { grillStep, idleGrills } from "./grill-lifecycle.ts";
 import { health, sendMessage, type Connection, type Health } from "./grill-session.ts";
 import { FLUSH_MS, newStream, streamStep, type StreamEvent } from "./grill-stream.ts";
 import { describedTicket } from "./linear.ts";
 import { RUNNER_FILES_DIR, SETTINGS_FILE, SKILLS_DIR } from "./prompt.ts";
 import { HOME } from "./runner-paths.ts";
 import { createGrillSandbox, deleteSandbox, getSandbox, previewLink, sh, startBackground, startGrillSandbox, stopGrillSandbox, upload } from "./sandbox.ts";
-import type { GrillMessage } from "./slack-inbound.ts";
-import { appendStream, postMarkdown, postMessage, setStatus, startStream, stopStream, type Thread } from "./slack.ts";
+import { appendStream, postMarkdown, postMessage, setStatus, startStream, startThread, stopStream, type Thread } from "./slack.ts";
 
 /** The grill's folder on the runner: the agent server, its logs, the session's id. */
 const GRILL_DIR = `${HOME}/grill`;
@@ -41,8 +40,17 @@ const WAIT_FOR_START_SECONDS = 10 * 60;
 
 const tar = promisify(execFile);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const threadOf = (grill: GrillRow): Thread => ({ channel: grill.channel, threadTs: grill.threadTs });
-const say = (grill: GrillRow, text: string) => postMessage({ ...threadOf(grill), text });
+/** The grill's thread. Only a grill that was never promoted has none. */
+function threadOf(grill: GrillRow): Thread {
+  if (grill.channel === null || grill.threadTs === null) throw new Error(`${grill.ticketIdentifier}'s grill has no thread yet`);
+  return { channel: grill.channel, threadTs: grill.threadTs };
+}
+
+/** Posts in the grill's thread (Slack's mrkdwn). A grill with no thread yet has nobody to tell. */
+export async function post(grill: GrillRow, text: string): Promise<void> {
+  if (grill.channel === null || grill.threadTs === null) return;
+  await postMessage({ ...threadOf(grill), text });
+}
 
 /** Each warm grill's connection, as this process last read it. Another process's start isn't in here. */
 const connections = new Map<string, Connection>();
@@ -52,7 +60,7 @@ const busy = new Set<string>();
 const turns = new Map<string, Promise<unknown>>();
 
 /** Runs `work` after everything already lined up for the grill: its messages, and its stop. */
-function inTurn<T>(grillId: string, work: () => Promise<T>): Promise<T> {
+export function inTurn<T>(grillId: string, work: () => Promise<T>): Promise<T> {
   const next = (turns.get(grillId) ?? Promise.resolve()).then(work, work);
   turns.set(grillId, next.catch(() => {}));
   return next;
@@ -62,72 +70,66 @@ function inTurn<T>(grillId: string, work: () => Promise<T>): Promise<T> {
 export const grillOf = (channel: string, threadTs: string): string | null => openGrillInThread(channel, threadTs)?.id ?? null;
 
 /**
- * Opens a grill about a ticket: a thread in Oscar's DM with the bot, and a runner, started. Returns
- * the grill and what the start took. The grill stands even when the start fails: Oscar's first
- * message in the thread tries again.
+ * Opens the grill's thread in Oscar's DM with the bot, with the ticket's report card. A grill that
+ * has its thread, because it was skipped earlier, is told there that it's up again.
  */
-export async function openGrill(identifier: string): Promise<{ grill: GrillRow; start: GrillStartRow }> {
+export async function openThread(grill: GrillRow): Promise<void> {
+  if (grill.channel !== null && grill.threadTs !== null) return post(grill, BACK);
   if (!config.slackOscarUserId) throw new Error("SLACK_OSCAR_USER_ID is not set: there's nobody to open the thread with");
-  const ticket = await describedTicket(identifier);
-  if (!ticket) throw new Error(`There's no ticket ${identifier}`);
-  if (openGrillForTicket(ticket.identifier)) throw new Error(`${ticket.identifier} already has an open grill`);
-  const opened = await postMessage({ channel: config.slackOscarUserId, text: openingMessage(ticket) });
-  const grill = recordGrill({ ticketId: ticket.id, ticketIdentifier: ticket.identifier, channel: opened.channel, threadTs: opened.ts });
-  moveGrill(grill.id, "stopped", "starting");
+  const ticket = await describedTicket(grill.ticketIdentifier);
+  if (!ticket) throw new Error(`There's no ticket ${grill.ticketIdentifier}`);
+  const thread = await startThread(config.slackOscarUserId, openingMessage(ticket));
+  updateGrill(grill.id, { channel: thread.channel, threadTs: thread.threadTs });
+}
+
+/** Starts the grill's runner and its agent server. The caller has moved the grill to `starting`, or is approving it. */
+export async function startRunner(grill: GrillRow): Promise<void> {
   await wake(grill);
-  return { grill: getGrill(grill.id)!, start: lastGrillStart(grill.id)! };
+}
+
+/** Stops the grill's runner: its disk and the conversation are kept. */
+export async function stopRunner(grill: GrillRow): Promise<void> {
+  connections.delete(grill.id);
+  if (grill.sandboxId) await stopGrillSandbox(grill.sandboxId);
+}
+
+/** Deletes the grill's runner, when it has one: the grill has ended. */
+export async function deleteRunner(grill: GrillRow): Promise<void> {
+  connections.delete(grill.id);
+  if (grill.sandboxId) await deleteSandbox(grill.sandboxId);
 }
 
 /**
- * Ends a grill: its runner is deleted and its thread stops reaching a session. `farewell` is posted
- * in the thread when given.
+ * Takes a message to the grill's session and streams the reply into the thread. The words are
+ * Oscar's, or the factory's own, such as a step of the approve sequence. A runner that isn't up is
+ * started first, or waited for when a start is under way. Never rejects: what goes wrong is said in
+ * the thread. Call it in the grill's turn.
  */
-export function endGrill(grillId: string, farewell?: string): Promise<void> {
-  return inTurn(grillId, async () => {
-    const grill = getGrill(grillId);
-    if (!grill || grill.state === "done") return;
-    updateGrill(grillId, { state: "done", endedAt: new Date().toISOString() });
-    connections.delete(grillId);
-    if (grill.sandboxId) await deleteSandbox(grill.sandboxId);
-    if (farewell) await say(grill, farewell);
-  });
-}
-
-/**
- * Takes Oscar's message to the grill's session and streams the reply into the thread. A stopped
- * runner is started first, and he's told at once. Never rejects: what goes wrong is said in the
- * thread.
- */
-export function onGrillMessage(message: GrillMessage): Promise<void> {
-  return inTurn(message.grill, async () => {
-    const grill = getGrill(message.grill);
-    if (!grill || grill.state === "done") return;
-    const thread = threadOf(grill);
-    touchGrill(grill.id);
-    busy.add(grill.id);
+export async function forward(grillId: string, text: string): Promise<void> {
+  const grill = getGrill(grillId);
+  if (!grill) return;
+  const thread = threadOf(grill);
+  busy.add(grill.id);
+  try {
+    void setStatus(thread, statusFor(null));
+    const connection = await connected(grill);
+    void setStatus(thread, statusFor(null));
+    const progress = { received: false };
     try {
-      const plan = messagePlan(grill.state);
-      if (plan.first) await say(grill, plan.first);
-      else void setStatus(thread, statusFor(null));
-      const connection = plan.then === "forward" ? await connectionTo(grill) : await started(grill, plan.then);
-      if (plan.first) void setStatus(thread, statusFor(null));
-      const progress = { received: false };
-      try {
-        await relay(connection, thread, message.text, progress);
-      } catch (err) {
-        // Nothing came back: the runner stopped under a `warm` grill, or the token is an earlier
-        // start's. Start it if it needs starting, and send the message once more.
-        if (progress.received) throw err;
-        await relay(await revived(grill), thread, message.text, progress);
-      }
+      await relay(connection, thread, text, progress);
     } catch (err) {
-      console.warn(`grill ${grill.ticketIdentifier}: ${(err as Error).message}`);
-      await say(grill, `:warning: That didn't reach me: ${(err as Error).message}`).catch(() => {});
-    } finally {
-      busy.delete(grill.id);
-      touchGrill(grill.id);
+      // Nothing came back: the runner stopped under a `warm` grill, or the token is an earlier
+      // start's. Start it if it needs starting, and send the message once more.
+      if (progress.received) throw err;
+      await relay(await revived(grill), thread, text, progress);
     }
-  });
+  } catch (err) {
+    console.warn(`grill ${grill.ticketIdentifier}: ${(err as Error).message}`);
+    await post(grill, `:warning: That didn't reach me: ${(err as Error).message}`).catch(() => {});
+  } finally {
+    busy.delete(grill.id);
+    touchGrill(grill.id);
+  }
 }
 
 /**
@@ -141,10 +143,10 @@ export async function sweepGrills(): Promise<{ stopped: string[]; stackReady: st
     await inTurn(idle.id, async () => {
       // Again, now that it's this grill's turn: a message may have come first.
       const [grill] = idleGrills(openGrills().filter((g) => g.id === idle.id), new Date(), busy);
-      if (!grill?.sandboxId) return;
-      await stopGrillSandbox(grill.sandboxId);
-      connections.delete(grill.id);
-      if (moveGrill(grill.id, "warm", "stopped")) stopped.push(grill.ticketIdentifier);
+      if (!grill) return;
+      const step = grillStep(grill.state, { kind: "idle timeout" });
+      if (step.actions.some((a) => a.do === "stop-runner")) await stopRunner(grill);
+      if (moveGrill(grill.id, grill.state, step.state)) stopped.push(grill.ticketIdentifier);
     });
   }
   for (const grill of openGrills().filter((g) => g.state === "warm")) {
@@ -171,12 +173,27 @@ async function connectionTo(grill: GrillRow): Promise<Connection> {
   return connection;
 }
 
+/**
+ * The connection to a grill's server, whatever state its runner is in: a warm one's as it is, a
+ * stopped one's by starting it, one being started by waiting for whoever starts it. A grill being
+ * approved doesn't say where its runner is, so that one is asked.
+ */
+async function connected(grill: GrillRow): Promise<Connection> {
+  if (grill.state === "warm") return connectionTo(grill);
+  if (grill.state === "approving") {
+    const up = await connectionTo(grill).catch(() => null);
+    if (up && (await health(up))) return up;
+    return wake(grill);
+  }
+  return started(grill);
+}
+
 /** The connection to a grill that isn't warm, once it is: by starting its runner, or by waiting for the process that is. */
-async function started(grill: GrillRow, how: "wake" | "wait"): Promise<Connection> {
-  if (how === "wake" && moveGrill(grill.id, "stopped", "starting")) return wake(getGrill(grill.id)!);
+async function started(grill: GrillRow): Promise<Connection> {
+  if (moveGrill(grill.id, "stopped", "starting")) return wake(getGrill(grill.id)!);
   for (const deadline = Date.now() + WAIT_FOR_START_SECONDS * 1000; Date.now() < deadline; await sleep(1000)) {
     const now = getGrill(grill.id);
-    if (!now || now.state === "done") throw new Error("the grill has ended");
+    if (!now || now.state === "done" || now.state === "rejected" || now.state === "queued") throw new Error("the grill isn't active any more");
     if (now.state === "warm") return connectionTo(now);
     if (now.state === "stopped" && moveGrill(now.id, "stopped", "starting")) return wake(getGrill(now.id)!);
   }
@@ -191,14 +208,15 @@ async function revived(grill: GrillRow): Promise<Connection> {
   const fresh = await connectionTo(grill).catch(() => null);
   if (fresh && (await health(fresh))) return fresh;
   connections.delete(grill.id);
-  if (moveGrill(grill.id, "warm", "starting")) return wake(getGrill(grill.id)!);
-  return started(getGrill(grill.id)!, "wake");
+  if (getGrill(grill.id)?.state === "approving" || moveGrill(grill.id, "warm", "starting")) return wake(getGrill(grill.id)!);
+  return started(getGrill(grill.id)!);
 }
 
 /**
  * Starts a grill's runner, creating it the first time, and its agent server; records what the
- * start took; and gives the connection. The caller has moved the grill to `starting`. On failure
- * the grill goes back to `stopped`, and the next message tries again.
+ * start took; and gives the connection. The caller has moved the grill to `starting`, or is
+ * approving it. The start's end is the lifecycle's `runner started` or `runner exited`: a
+ * `starting` grill becomes `warm`, or on failure `stopped`, and the next message tries again.
  */
 async function wake(grill: GrillRow): Promise<Connection> {
   const requestedAt = Date.now();
@@ -230,12 +248,19 @@ async function wake(grill: GrillRow): Promise<Connection> {
     recordGrillStart({ grillId: grill.id, kind, snapshot: config.snapshot(), startedAt: new Date(requestedAt).toISOString(), uptimeMs: first.uptimeMs, ...took });
     console.log(`grill ${grill.ticketIdentifier}: runner ${kind} to server ready ${took.readySeconds} s (runner ${took.runnerSeconds}, set-up ${took.setUpSeconds}, server ${took.serverSeconds})`);
     connections.set(grill.id, connection);
-    updateGrill(grill.id, { state: "warm", lastActiveAt: new Date().toISOString() });
+    runnerEvent(grill.id, "runner started");
+    touchGrill(grill.id);
     return connection;
   } catch (err) {
-    moveGrill(grill.id, "starting", "stopped");
+    runnerEvent(grill.id, "runner exited");
     throw err;
   }
+}
+
+/** Moves the grill as the lifecycle says for what its runner just did. */
+function runnerEvent(grillId: string, kind: "runner started" | "runner exited"): void {
+  const now = getGrill(grillId);
+  if (now) moveGrill(now.id, now.state, grillStep(now.state, { kind }).state);
 }
 
 /**
