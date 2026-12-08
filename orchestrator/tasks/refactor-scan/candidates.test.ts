@@ -78,7 +78,7 @@ describe("toFile", () => {
   it("skips a finding titled like an earlier candidate, whatever the ticket's state, even when the run missed it", () => {
     const before = [
       earlier({ identifier: "REC-1", title: "Refactor: Invoice totals: move pricing onto LineItem", state: "cancelled" }),
-      earlier({ identifier: "REC-2", title: "Deepen: Mailer  layout" }),
+      earlier({ identifier: "REC-2", title: "Refactor: Mailer  layout" }),
     ];
     const all = [finding({ title: "invoice totals — move pricing onto LineItem" }), finding({ title: "Mailer layout" }), finding({ title: "Quote totals" })];
     expect(titles(toFile(all, before))).toEqual(["Quote totals"]);
@@ -130,7 +130,7 @@ describe("renderEarlier", () => {
   it("gives each candidate's ticket and fate, and Oscar's reason for turning one down", () => {
     const out = renderEarlier([
       earlier({ title: "Refactor: Invoice totals" }),
-      earlier({ identifier: "REC-2", title: "Deepen: Mailer layout", state: "cancelled", rejection: "We're replacing the mailers.\nNot worth it." }),
+      earlier({ identifier: "REC-2", title: "Refactor: Mailer layout", state: "cancelled", rejection: "We're replacing the mailers.\nNot worth it." }),
     ]);
     expect(out).toContain("- **Invoice totals** (REC-1, open)");
     expect(out).toContain("- **Mailer layout** (REC-2, turned down by Oscar)\n  Oscar's reason:\n  > We're replacing the mailers.\n  > Not worth it.");

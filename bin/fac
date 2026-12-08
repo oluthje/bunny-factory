@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The fac CLI, short for factory: status, start, stop, stop --now, refactor, deepen and grill on the Fly machine. Each command runs
+# The fac CLI, short for factory: status, start, stop, stop --now, refactor and grill on the Fly machine. Each command runs
 # orchestrator/scripts/factory.ts inside the machine, over `fly ssh console`, against its SQLite.
 # Symlink it onto your PATH: ln -s "$PWD/bin/fac" ~/.local/bin/fac. See README.md.
 set -euo pipefail
@@ -10,9 +10,9 @@ case "${1:-} ${2:-}" in
   grill\ *) ticket='^[A-Za-z]+-[0-9]+$'
     [[ "$2" =~ $ticket && ( $# -eq 2 || ( $# -eq 3 && "$3" == "--end" ) ) ]] || { echo "Usage: fac grill [ticket [--end]], with a ticket such as REC-123" >&2; exit 2; } ;;
   # The direction is free text and reaches the machine as plain words: letters, digits and . , / _ - only.
-  refactor\ *|deepen\ *) plain='^[A-Za-z0-9 .,/_-]*$'
+  refactor\ *) plain='^[A-Za-z0-9 .,/_-]*$'
     [[ "${*:2}" =~ $plain ]] || { echo "fac $1: keep the direction to letters, digits and . , / _ -" >&2; exit 2; } ;;
-  *) echo "Usage: fac status | start | stop | stop --now | refactor [direction] | deepen [direction] | grill [ticket [--end]]" >&2; exit 2 ;;
+  *) echo "Usage: fac status | start | stop | stop --now | refactor [direction] | grill [ticket [--end]]" >&2; exit 2 ;;
 esac
 
 exec fly ssh console -a oscar-bunny-factory -C "node /app/scripts/factory.ts $*"

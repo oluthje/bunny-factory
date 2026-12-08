@@ -1,7 +1,7 @@
 // The `fac` CLI's commands, run inside the Fly machine by `bin/fac` (over `fly ssh
 // console`), so they work on the machine's SQLite directly. The root README.md documents them.
 //
-//   node scripts/factory.ts status | start | stop | stop --now | refactor [direction] | deepen [direction] | grill [ticket [--end]]
+//   node scripts/factory.ts status | start | stop | stop --now | refactor [direction] | grill [ticket [--end]]
 //
 // - `start`: new runs start again (pick-up-tickets and run-ticket check the state, factory_state),
 //   and Linear is checked at once for tickets labelled while it was stopped.
@@ -11,7 +11,6 @@
 //   its runner deleted, and its ticket's task label put back (task.ts, `requeue`).
 // - `refactor`: files a refactor-scan ticket, the one its clock files (tasks/refactor-scan/ticket.ts),
 //   with the rest of the line as the direction to look in. pick-up-tickets starts the run from its label.
-// - `deepen`: the same for a deepen-scan ticket, which has no clock (tasks/deepen-scan/ticket.ts).
 // - `grill <ticket>`: puts the ticket in the grill queue by labelling it `oscar-factory:grill`; the
 //   orchestrator's server queues its grill and promotes it in its turn (src/grill-queue.ts).
 //   `grill <ticket> --end` takes the label off, which ends its grill and deletes its runner.
@@ -29,10 +28,9 @@ import { plural, sandboxName } from "../src/logic.ts";
 import { deleteSandbox, snapshotCreatedAt } from "../src/sandbox.ts";
 import { renderStatus, type StatusInput } from "../src/status.ts";
 import { requeue } from "../src/task.ts";
-import { scanTicket as deepenScanTicket } from "../tasks/deepen-scan/ticket.ts";
-import { scanTicket as refactorScanTicket } from "../tasks/refactor-scan/ticket.ts";
+import { scanTicket } from "../tasks/refactor-scan/ticket.ts";
 
-const USAGE = "Usage: fac status | start | stop | stop --now | refactor [direction] | deepen [direction] | grill [ticket [--end]]";
+const USAGE = "Usage: fac status | start | stop | stop --now | refactor [direction] | grill [ticket [--end]]";
 
 async function snapshot(): Promise<StatusInput["snapshot"]> {
   try {
@@ -100,12 +98,12 @@ async function stopNow(): Promise<void> {
 }
 
 /**
- * Files a scan's ticket now, whatever its clock's throttle says: Oscar asked for this one.
- * `fac refactor` files refactor-scan's, `fac deepen` deepen-scan's.
+ * `fac refactor`: files a refactor-scan ticket now, whatever its clock's throttle says: Oscar asked
+ * for this one.
  */
-async function scan(task: "refactor-scan" | "deepen-scan", direction: string): Promise<void> {
-  const ticket = (task === "refactor-scan" ? refactorScanTicket : deepenScanTicket)(new Date(), config.timeZone, direction);
-  const filed = await createTicket({ ...ticket, labels: [taskLabel(task)] });
+async function scan(direction: string): Promise<void> {
+  const ticket = scanTicket(new Date(), config.timeZone, direction);
+  const filed = await createTicket({ ...ticket, labels: [taskLabel("refactor-scan")] });
   console.log(`Filed ${filed.identifier}: ${filed.url}`);
   const { state } = getFactoryState();
   if (config.poll !== "on" || state !== "running") console.log("⚠ The factory isn't starting runs now: the scan starts after `fac start`.");
@@ -140,9 +138,7 @@ const immediate = flags.length === 1 && flags[0] === "--now";
 if (command === "status" && flags.length === 0) {
   await status();
 } else if (command === "refactor") {
-  await scan("refactor-scan", flags.join(" "));
-} else if (command === "deepen") {
-  await scan("deepen-scan", flags.join(" "));
+  await scan(flags.join(" "));
 } else if (command === "grill" && (flags.length <= 1 || (flags.length === 2 && flags[1] === "--end")) && /^([A-Za-z]+-\d+)?$/.test(flags[0] ?? "")) {
   await grill(flags[0], flags.length === 2);
 } else if (command === "start" && flags.length === 0) {

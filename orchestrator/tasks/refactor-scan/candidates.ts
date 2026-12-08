@@ -82,7 +82,7 @@ export function findingsRetryPrompt(error: string): string {
 /** A title as the dedupe compares it: without the ticket prefix, case, punctuation or spacing. */
 function titleKey(title: string): string {
   return title
-    .replace(/^(Refactor|Deepen): /, "")
+    .replace(/^Refactor: /, "")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
@@ -142,7 +142,7 @@ export function renderEarlier(earlier: readonly Earlier[]): string {
   return earlier
     .map((e) => {
       const fate = e.state === "cancelled" ? "turned down by Oscar" : e.state === "done" ? "done" : "open";
-      const lines = [`- **${e.title.replace(/^(Refactor|Deepen): /, "")}** (${e.identifier}, ${fate})`];
+      const lines = [`- **${e.title.replace(/^Refactor: /, "")}** (${e.identifier}, ${fate})`];
       if (e.rejection) lines.push(`  Oscar's reason:\n${quote(e.rejection).replace(/^/gm, "  ")}`);
       return lines.join("\n");
     })

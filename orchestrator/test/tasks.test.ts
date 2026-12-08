@@ -18,7 +18,7 @@ describe("taskFromLabels", () => {
   it("rejects a factory label with no known task", () => {
     expect(taskFromLabels(["oscar-factory:deploy"])).toEqual({
       ok: false,
-      reason: "Unknown factory label `oscar-factory:deploy`. Known: `oscar-factory:implement`, `oscar-factory:review`, `oscar-factory:explore`, `oscar-factory:merge`, `oscar-factory:deepen-scan`, `oscar-factory:deepen-refute`, `oscar-factory:refactor-scan`, `oscar-factory:resolve`, `oscar-factory:fix-ci`, `oscar-factory:qa`, `oscar-factory:qa-plan`.",
+      reason: "Unknown factory label `oscar-factory:deploy`. Known: `oscar-factory:implement`, `oscar-factory:review`, `oscar-factory:explore`, `oscar-factory:merge`, `oscar-factory:refactor-scan`, `oscar-factory:resolve`, `oscar-factory:fix-ci`, `oscar-factory:qa`, `oscar-factory:qa-plan`.",
     });
   });
 
@@ -50,7 +50,6 @@ describe("taskFromLabels", () => {
   });
 
   it("ignores the candidate flag, which the factory leaves on a candidate's ticket for good", () => {
-    expect(taskFromLabels(["oscar-factory:deepen-refute", CANDIDATE_LABEL])).toEqual({ ok: true, task: "deepen-refute" });
     expect(taskFromLabels(["oscar-factory:implement", CANDIDATE_LABEL])).toEqual({ ok: true, task: "implement" });
     expect(taskFromLabels([CANDIDATE_LABEL])).toEqual({ ok: false, reason: null });
   });
@@ -102,11 +101,8 @@ describe("TASKS", () => {
     expect(skillsFor("merge")).toEqual(["factory-rules"]);
   });
 
-  it("gives both deepen tasks origin/main only, no stack and no browser, and neither a clock", () => {
-    expect(TASKS["deepen-scan"]).toMatchObject({ browser: false, stack: false, branch: "none", timeLimitMinutes: 40, docs: [], clock: null });
-    expect(skillsFor("deepen-scan")).toEqual(["factory-rules", "improve-codebase-architecture", "codebase-design"]);
-    expect(TASKS["deepen-refute"]).toMatchObject({ browser: false, stack: false, branch: "none", timeLimitMinutes: 20, docs: ["method.md"], clock: null });
-    expect(skillsFor("deepen-refute")).toEqual(["factory-rules", "codebase-design", "improve-codebase-architecture"]);
+  it("has refactor-scan as the one task that proposes refactors", () => {
+    expect(Object.keys(TASKS).sort()).toEqual(["explore", "fix-ci", "implement", "merge", "qa", "qa-plan", "refactor-scan", "resolve", "review"]);
   });
 
   it("gives refactor-scan origin/main only, no stack and no browser, 40 minutes, and the scans' clock", () => {
