@@ -19,6 +19,12 @@ export const NO_AUTO_MERGE_LABEL = `${LABEL_PREFIX}no-auto-merge`;
  */
 export const CANDIDATE_LABEL = `${LABEL_PREFIX}candidate`;
 /**
+ * Set by the factory on a candidate's ticket when a refactor-scan run files it: the candidate
+ * waits for its grill with Oscar, and the label comes off when he approves it. A flag, not a task:
+ * it queues no run.
+ */
+export const GRILL_LABEL = `${LABEL_PREFIX}grill`;
+/**
  * Set by Oscar on a parent ticket: its sub-tickets' PRs merge into the parent's bulk branch, with no
  * per-PR human review, and Oscar reviews the batch as one PR into main (src/bulk.ts). A flag, not
  * a task: it queues nothing.
@@ -41,7 +47,7 @@ export const QA_RELEASE_LABEL = `${LABEL_PREFIX}qa-release`;
  * reviewed. A flag, not a task: it queues nothing.
  */
 export const SKIP_REVIEW_LABEL = `${LABEL_PREFIX}skip-review`;
-export const FLAG_LABELS: readonly string[] = [NO_AUTO_MERGE_LABEL, CANDIDATE_LABEL, BULK_LABEL, QA_DEFECTS_LABEL, QA_RELEASE_LABEL, SKIP_REVIEW_LABEL];
+export const FLAG_LABELS: readonly string[] = [NO_AUTO_MERGE_LABEL, CANDIDATE_LABEL, GRILL_LABEL, BULK_LABEL, QA_DEFECTS_LABEL, QA_RELEASE_LABEL, SKIP_REVIEW_LABEL];
 
 /** The label that queues a run of the task. */
 export function taskLabel(task: TaskName): string {

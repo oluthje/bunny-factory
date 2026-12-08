@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CANDIDATE_LABEL, HUMAN_NEEDED_LABEL, IN_PROGRESS_LABEL, NO_AUTO_MERGE_LABEL, SKIP_REVIEW_LABEL } from "../src/labels.ts";
+import { CANDIDATE_LABEL, GRILL_LABEL, HUMAN_NEEDED_LABEL, IN_PROGRESS_LABEL, NO_AUTO_MERGE_LABEL, SKIP_REVIEW_LABEL } from "../src/labels.ts";
 import { promptTemplate, renderTemplate, SETTINGS_FILE, SKILLS_DIR, TASKS_DIR } from "../src/prompt.ts";
 import { skillsFor, taskFromLabels, TASKS, type TaskName } from "../src/tasks.ts";
 import { ticket } from "./fixtures.ts";
@@ -53,6 +53,11 @@ describe("taskFromLabels", () => {
     expect(taskFromLabels(["oscar-factory:deepen-refute", CANDIDATE_LABEL])).toEqual({ ok: true, task: "deepen-refute" });
     expect(taskFromLabels(["oscar-factory:implement", CANDIDATE_LABEL])).toEqual({ ok: true, task: "implement" });
     expect(taskFromLabels([CANDIDATE_LABEL])).toEqual({ ok: false, reason: null });
+  });
+
+  it("ignores the grill flag, which marks a candidate waiting for its grill and queues no run", () => {
+    expect(GRILL_LABEL).toBe("oscar-factory:grill");
+    expect(taskFromLabels([CANDIDATE_LABEL, GRILL_LABEL])).toEqual({ ok: false, reason: null });
   });
 
   it("ignores tickets with no factory label", () => {
