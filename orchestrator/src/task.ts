@@ -3,7 +3,8 @@
 // run reports its end. Every task supplies every field here; none is one task's alone.
 import type { GetStepTools } from "inngest";
 import type { TaskName } from "../tasks/index.ts";
-import { closeIfOpen, runStatus, runTask, updateRun } from "./db/index.ts";
+import { closeIfOpen, recordRunNotification, runStatus, runTask, updateRun } from "./db/index.ts";
+import { notificationKind } from "./digest.ts";
 import type { inngest } from "./inngest.ts";
 import { taskLabel } from "./labels.ts";
 import { applyLabels, comment, moveToReview } from "./linear.ts";
@@ -196,7 +197,8 @@ function handoffLine(end: RunEnd): string {
 
 /**
  * Records the run's end, reports on the ticket, then moves its labels on. The record goes first:
- * pick-up-tickets only picks up a ticket with no run in flight.
+ * pick-up-tickets only picks up a ticket with no run in flight. A run that ends waiting on Oscar
+ * also gets a notification, for the digest (digest.ts).
  *
  * A run already cancelled is left as it is: `fac stop --now` (`requeue`) or run-cancelled has
  * closed it and moved its labels, and a step still in flight when it was cancelled mustn't undo
@@ -214,7 +216,11 @@ export async function finish(args: {
 }): Promise<void> {
   const { runId, ticketId, end, text, record, tag } = args;
   if (end.status !== "cancelled" && runStatus(runId) === "cancelled") return;
+  const alreadyFinished = !["requested", "running"].includes(runStatus(runId) ?? "");
   updateRun(runId, { ...record, status: end.status, next: nextTask(end), finishedAt: new Date().toISOString() });
+  // Once per run, not once per retry of `finish`: only the call that closes the run's record notifies.
+  const kind = notificationKind(nextTask(end));
+  if (kind && !alreadyFinished) recordRunNotification(runId, kind, text);
   await comment(ticketId, linearComment(`${text}\n\n${handoffLine(end)}`, runId, tag));
   await applyLabels(ticketId, finished(runTask(runId) as TaskName, end));
   if (nextTask(end) === "human-review") await moveToReview(ticketId);

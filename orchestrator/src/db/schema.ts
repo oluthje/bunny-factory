@@ -1,4 +1,5 @@
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { NotificationKind } from "../digest.ts";
 
 /** One row per run, kept forever. Artifacts live in `<dataDir>/runs/<id>/`. */
 export const runs = sqliteTable("runs", {
@@ -52,4 +53,23 @@ export const factoryState = sqliteTable("factory_state", {
   changedAt: text("changed_at").notNull(),
   /** When pick-up-tickets last fetched tickets, for `fac status`. The column keeps its old name. */
   lastPolledAt: text("last_polled_at"),
+});
+
+/**
+ * One row per thing waiting on Oscar, for the digest (src/digest.ts): recorded when a run ends
+ * waiting on him and when a bulk branch's PR into main is ready, and marked sent by the digest that
+ * carried it. Kept forever.
+ */
+export const notifications = sqliteTable("notifications", {
+  id: text("id").primaryKey(),
+  kind: text("kind").$type<NotificationKind>().notNull(),
+  ticketIdentifier: text("ticket_identifier").notNull(),
+  /** The task of the run that recorded it; null when no run did. */
+  task: text("task"),
+  prUrls: text("pr_urls", { mode: "json" }).$type<string[]>().notNull(),
+  /** Why it waits on Oscar, as the factory wrote it on the ticket. */
+  reason: text("reason").notNull(),
+  createdAt: text("created_at").notNull(),
+  /** When a digest carried it; null until then. */
+  sentAt: text("sent_at"),
 });

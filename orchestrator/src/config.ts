@@ -67,4 +67,11 @@ export const config = {
    */
   linearWebhookSecret: process.env.LINEAR_WEBHOOK_SECRET || null,
   daytonaApiKey: () => required("DAYTONA_API_KEY"),
+
+  /**
+   * The Bunny Factory Slack app's bot token, and Oscar's Slack user ID, whom the digest is sent to
+   * as a DM (functions/digest.ts). With either unset, no digest is sent and its notifications wait.
+   */
+  slackBotToken: process.env.SLACK_BOT_TOKEN || null,
+  slackUserId: process.env.SLACK_USER_ID || null,
 };

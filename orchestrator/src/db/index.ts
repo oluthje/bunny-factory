@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, max, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, max, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { config } from "../config.ts";
+import type { Notification } from "../digest.ts";
 import type { FactoryState } from "../logic.ts";
 import type { PastRun } from "../transitions.ts";
-import { cursors, factoryState, runs } from "./schema.ts";
+import { cursors, factoryState, notifications, runs } from "./schema.ts";
 
 fs.mkdirSync(config.dataDir, { recursive: true });
 const sqlite = new Database(path.join(config.dataDir, "factory.db"));
@@ -171,4 +172,41 @@ export function runStatuses(ids: string[]): Record<string, RunRow["status"]> {
 
 export function updateRun(id: string, set: Partial<RunRow>): void {
   db.update(runs).set(set).where(eq(runs.id, id)).run();
+}
+
+/** Records something waiting on Oscar, for the next digest (src/digest.ts). */
+export function recordNotification(args: Pick<Notification, "kind" | "ticket" | "task" | "prUrls" | "reason">): void {
+  const { ticket, ...rest } = args;
+  db.insert(notifications)
+    .values({ id: randomUUID(), ticketIdentifier: ticket, ...rest, createdAt: new Date().toISOString() })
+    .run();
+}
+
+/**
+ * Records that a run ended waiting on Oscar, with the ticket's PR links: the run's own, or, when it
+ * opened none, those of the ticket's latest run that did.
+ */
+export function recordRunNotification(runId: string, kind: Notification["kind"], reason: string): void {
+  const run = db.select().from(runs).where(eq(runs.id, runId)).get();
+  if (!run) throw new Error(`No run ${runId}`);
+  const earlier = () =>
+    db.select({ prUrls: runs.prUrls }).from(runs)
+      .where(and(eq(runs.ticketId, run.ticketId), isNotNull(runs.prUrls)))
+      .orderBy(desc(runs.createdAt))
+      .all()
+      .find((r) => r.prUrls?.length)?.prUrls;
+  const prUrls = run.prUrls?.length ? run.prUrls : (earlier() ?? []);
+  recordNotification({ kind, ticket: run.ticketIdentifier, task: run.task, prUrls, reason });
+}
+
+/** The notifications no digest has carried yet, oldest first. */
+export function unsentNotifications(): Notification[] {
+  return db.select().from(notifications).where(isNull(notifications.sentAt)).orderBy(asc(notifications.createdAt)).all()
+    .map(({ ticketIdentifier, sentAt: _, ...n }) => ({ ...n, ticket: ticketIdentifier }));
+}
+
+/** Marks the notifications a digest carried as sent. */
+export function markNotificationsSent(ids: string[]): void {
+  if (ids.length === 0) return;
+  db.update(notifications).set({ sentAt: new Date().toISOString() }).where(inArray(notifications.id, ids)).run();
 }
