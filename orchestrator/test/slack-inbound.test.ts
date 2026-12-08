@@ -56,8 +56,15 @@ describe("slackInbound", () => {
     });
   });
 
-  it("ignores a message in a thread no open grill has", () => {
-    expect(slackInbound(request(dm({ ts: "1800000000.000900", thread_ts: "1800000000.000800" })), opts)).toEqual({ kind: "ignored", reason: "unknown thread" });
+  it("gives a message in a thread no open grill has as a DM, with its thread", () => {
+    // With Slack's Agents & AI Apps on, the app's DM is threads only: every message Oscar sends is in one.
+    expect(slackInbound(request(dm({ ts: "1800000000.000900", thread_ts: "1800000000.000800" })), opts)).toEqual({
+      kind: "dm",
+      channel: "D1",
+      ts: "1800000000.000900",
+      threadTs: "1800000000.000800",
+      text: "hello",
+    });
   });
 
   it("answers Slack's check of the events URL with its challenge", () => {

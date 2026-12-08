@@ -7,8 +7,12 @@
 import crypto from "node:crypto";
 import type { GrillButton } from "./grill-lifecycle.ts";
 
-/** A message Oscar sent the bot in their DM, outside any thread. */
-export type SlackDm = { kind: "dm"; channel: string; ts: string; threadTs: null; text: string };
+/**
+ * A message Oscar sent the bot in their DM that is no open grill's: outside any thread, or in a
+ * thread no open grill has (`threadTs`). With Slack's Agents & AI Apps on, the app's DM is threads
+ * only, so every message he starts there is of the second kind.
+ */
+export type SlackDm = { kind: "dm"; channel: string; ts: string; threadTs: string | null; text: string };
 
 /** A message Oscar sent in a grill's thread. `grill` is the grill's id, `threadTs` its thread. */
 export type GrillMessage = { kind: "grill message"; grill: string; channel: string; ts: string; threadTs: string; text: string };
@@ -29,7 +33,7 @@ export type SlackInbound =
   | GrillButtonClick
   /** Slack checking the events URL when it's saved: the answer is the challenge. */
   | { kind: "challenge"; challenge: string }
-  | { kind: "ignored"; reason: "bad signature" | "retry" | "another user" | "not a message from a person" | "not a DM" | "unknown thread" | "unknown button" | "unreadable" };
+  | { kind: "ignored"; reason: "bad signature" | "retry" | "another user" | "not a message from a person" | "not a DM" | "unknown button" | "unreadable" };
 
 /** The raw body as Slack sent it, byte for byte (the signature covers it), and the request's headers. */
 export type SlackRequest = { body: string; headers: Record<string, string | string[] | undefined> };
@@ -41,7 +45,7 @@ const MAX_AGE_SECONDS = 5 * 60;
  * What a request means. Nothing is read from the body until the signature holds, so an unsigned
  * request can't even get a challenge answered. `oscar` is his Slack user ID, `now` is in ms, and
  * `grillOf` gives the id of the open grill whose thread is `threadTs` in `channel`, or null: a
- * message in any other thread (an ended grill's, or one under a digest) is ignored.
+ * message in any other thread (an ended grill's, one under a digest, or one Oscar started) is a DM.
  */
 export function slackInbound(
   request: SlackRequest,
@@ -67,7 +71,7 @@ export function slackInbound(
   const message = { channel: event.channel, ts: event.ts, text: typeof event.text === "string" ? event.text : "" };
   if (typeof event.thread_ts !== "string") return { kind: "dm", ...message, threadTs: null };
   const grill = grillOf(event.channel, event.thread_ts);
-  return grill === null ? ignored("unknown thread") : { kind: "grill message", grill, ...message, threadTs: event.thread_ts };
+  return grill === null ? { kind: "dm", ...message, threadTs: event.thread_ts } : { kind: "grill message", grill, ...message, threadTs: event.thread_ts };
 }
 
 /**

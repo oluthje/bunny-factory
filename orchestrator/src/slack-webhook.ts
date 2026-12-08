@@ -30,6 +30,9 @@ export function receiveSlack(request: SlackRequest): SlackAnswer {
     case "challenge":
       return { status: 200, body: inbound.challenge, after: nothing };
     case "ignored":
+      // Said in the log, so a DM that gets no answer can be told from one Slack never sent. An
+      // unsigned request isn't Slack's, and anyone can send one: it gets no line.
+      if (inbound.reason !== "bad signature") console.log(`Ignored a Slack delivery: ${inbound.reason}`);
       return { status: inbound.reason === "bad signature" ? 401 : 200, body: "", after: nothing };
     case "dm":
       return { status: 200, body: "", after: () => onDm(inbound).catch((err) => console.warn(`Couldn't handle a Slack DM: ${(err as Error).message}`)) };
@@ -42,9 +45,9 @@ export function receiveSlack(request: SlackRequest): SlackAnswer {
   }
 }
 
-/** Acts on Oscar's DM outside any thread: the help reply. */
+/** Acts on Oscar's DM that is no grill's: the help reply, in the thread it came in if it came in one. */
 async function onDm(dm: SlackDm): Promise<void> {
-  await postMessage({ channel: dm.channel, text: HELP });
+  await postMessage({ channel: dm.channel, text: HELP, threadTs: dm.threadTs });
 }
 
 /** Slack's deliveries are a few KB; anything far larger isn't one. */
