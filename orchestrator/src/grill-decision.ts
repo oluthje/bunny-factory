@@ -7,8 +7,16 @@
 //   1. `to-spec` writes the spec into the ticket's description            (the session)
 //   2. `oscar-factory:bulk` and `oscar-factory:skip-review` go on the
 //      ticket, and `oscar-factory:grill` comes off                        (the factory)
-//   3. `to-tickets` files the sub-tickets, labelled for implement         (the session)
-//   4. the spec's and the sub-tickets' links are posted in the thread     (the factory)
+//   3. `to-tickets` files the sub-tickets, with no factory label          (the session)
+//   4. every sub-ticket gets `oscar-factory:implement`, and the spec's
+//      and the sub-tickets' links are posted in the thread                (the factory)
+//
+// No sub-ticket enters the chain before the whole set is filed and checked: the implement label is
+// the factory's last write. A sequence that fails, or whose orchestrator is gone, is taken back
+// (`UNAPPROVED_LABELS`, `childrenToUnlabel`): the ticket is a candidate labelled for its grill
+// again, and no sub-ticket carries the implement label. What stays is the spec in the description
+// and the sub-tickets already filed, unlabelled: the next Approve files only what's missing. A run
+// that started on a sub-ticket in the seconds before its label came off isn't stopped.
 //
 // Its neighbours: grill-lifecycle.ts decides when the sequence runs and what follows it,
 // grill-queue.ts runs it (`approveSequence`), grill-runtime.ts posts the buttons when the session
@@ -106,7 +114,7 @@ export function toTicketsMessage(ticket: Named): string {
 
 - **Skip step 4.** Don't quiz Oscar about the breakdown: he approved, and nobody answers a question now. Decide the granularity and the blocking edges yourself.
 - **Where the tickets go.** The issue tracker is Linear. File each ticket as a sub-ticket of ${ticket.identifier}, in its team, assigned to whoever ${ticket.identifier} is assigned to, blockers first. Set each blocking edge as Linear's own "blocks" relation between the two sub-tickets, and leave the "Blocked by" section out.
-- **The label.** Give every sub-ticket the label \`${IMPLEMENT_LABEL}\` and no other factory label; \`ready-for-agent\` isn't used here. That label is what starts the factory on it, so file the whole set before you stop. Ignore the skill's line about \`/setup-matt-pocock-skills\`.
+- **No label.** Give the sub-tickets no factory label, and not \`ready-for-agent\`, which isn't used here: the factory adds \`${IMPLEMENT_LABEL}\` itself once the whole set is filed, since that label starts a run on the sub-ticket at once. File the whole set before you stop. Ignore the skill's line about \`/setup-matt-pocock-skills\`.
 - **Nothing twice.** Sub-tickets already filed under ${ticket.identifier} by an earlier try stay as they are: file only what's missing.
 - **The parent.** Don't change ${ticket.identifier} itself: not its description, labels or state.
 
@@ -115,8 +123,11 @@ Then reply with one line saying how many tickets you filed, and stop: the factor
 
 /** Step 2 of the approve sequence: the labels the factory moves on the ticket once its spec is written. */
 export const APPROVED_LABELS: LabelChange = { add: [BULK_LABEL, SKIP_REVIEW_LABEL], remove: [GRILL_LABEL] };
-/** What puts the ticket back in the grill queue when the sequence fails after step 2, so Oscar can approve again. */
-export const UNAPPROVED_LABELS: LabelChange = { add: [GRILL_LABEL], remove: [] };
+/**
+ * Step 2 undone, for a sequence that didn't finish: the ticket is a candidate labelled for its
+ * grill again, not a bulk parent, so Oscar can approve again and a Reject leaves nothing half-approved.
+ */
+export const UNAPPROVED_LABELS: LabelChange = { add: APPROVED_LABELS.remove, remove: APPROVED_LABELS.add };
 
 /** A spec written with to-spec's template opens with this heading. */
 const SPEC_HEADING = /^##\s+Problem Statement\s*$/m;
@@ -139,9 +150,14 @@ export function ticketsProblem(children: readonly Child[]): string | null {
   return open(children).length ? null : "no sub-ticket was filed under the ticket";
 }
 
-/** The open sub-tickets the session left without the implement label: the factory labels those itself. */
+/** The open sub-tickets without the implement label: the factory labels them at the sequence's end. */
 export function childrenToLabel<C extends Child>(children: readonly C[]): C[] {
   return open(children).filter((c) => !c.labels.includes(IMPLEMENT_LABEL));
+}
+
+/** The open sub-tickets that carry the implement label, which comes off when the sequence is taken back. */
+export function childrenToUnlabel<C extends Child>(children: readonly C[]): C[] {
+  return open(children).filter((c) => c.labels.includes(IMPLEMENT_LABEL));
 }
 
 const link = (t: Named) => `<${t.url}|${t.identifier}>`;

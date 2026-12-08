@@ -2,7 +2,7 @@
 // once Oscar clicked, what the approve sequence tells the session, whether each of its steps left
 // what it should in Linear, and the links the thread gets.
 import { describe, expect, it } from "vitest";
-import { approvedMessage, childrenToLabel, decided, decisionBlocks, IMPLEMENT_LABEL, SETTLING, specProblem, ticketsProblem, toSpecMessage, toTicketsMessage } from "../src/grill-decision.ts";
+import { approvedMessage, APPROVED_LABELS, childrenToLabel, childrenToUnlabel, decided, decisionBlocks, IMPLEMENT_LABEL, SETTLING, specProblem, ticketsProblem, toSpecMessage, toTicketsMessage, UNAPPROVED_LABELS } from "../src/grill-decision.ts";
 import { BUTTONS, DECISION_BLOCK } from "../src/slack-inbound.ts";
 
 const ticket = { identifier: "REC-42", title: "Split the invoice builder", url: "https://linear.app/bunnyinc/issue/REC-42" };
@@ -66,12 +66,14 @@ describe("the session's prompts", () => {
     expect(message).toMatch(/don't ask/i);
   });
 
-  it("has to-tickets read by path, file sub-tickets under the ticket labelled implement, and skip the quiz", () => {
+  it("has to-tickets read by path, file sub-tickets under the ticket with no factory label, and skip the quiz", () => {
     const message = toTicketsMessage(ticket);
     expect(message.startsWith("<runner-note>")).toBe(true);
     expect(message).toContain("~/.claude/skills/to-tickets/SKILL.md");
     expect(message).toContain("sub-ticket of REC-42");
-    expect(message).toContain("`oscar-factory:implement`");
+    // The factory labels them once the sequence has finished: a label now would start a run on a half-approved ticket.
+    expect(message).toMatch(/give the sub-tickets no factory label/i);
+    expect(message).toMatch(/the factory adds `oscar-factory:implement` itself/i);
     expect(message).not.toMatch(/apply .*ready-for-agent/i);
     expect(message).toMatch(/skip step 4/i);
     expect(message).toMatch(/already .* under REC-42/i);
@@ -105,6 +107,18 @@ describe("the sub-tickets", () => {
   it("gives the open sub-tickets the session left without the implement label, for the factory to label", () => {
     const children = [child(1), child(2, { labels: [] }), child(3, { labels: ["Platform"] }), child(4, { labels: [], state: "done" })];
     expect(childrenToLabel(children).map((c) => c.identifier)).toEqual(["REC-2", "REC-3"]);
+  });
+});
+
+describe("taking an approval back", () => {
+  it("undoes every label step 2 moved on the ticket, so a failed approval leaves it a candidate waiting for its grill", () => {
+    expect(APPROVED_LABELS).toEqual({ add: ["oscar-factory:bulk", "oscar-factory:skip-review"], remove: ["oscar-factory:grill"] });
+    expect(UNAPPROVED_LABELS).toEqual({ add: ["oscar-factory:grill"], remove: ["oscar-factory:bulk", "oscar-factory:skip-review"] });
+  });
+
+  it("gives the open sub-tickets that carry the implement label, for the factory to take it off", () => {
+    const children = [child(1), child(2, { labels: [] }), child(3, { labels: ["Platform", IMPLEMENT_LABEL] }), child(4, { state: "done" }), child(5, { state: "cancelled" })];
+    expect(childrenToUnlabel(children).map((c) => c.identifier)).toEqual(["REC-1", "REC-3"]);
   });
 });
 

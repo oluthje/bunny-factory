@@ -17,11 +17,11 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { Sandbox } from "@daytonaio/sdk";
 import { config } from "./config.ts";
-import { getGrill, lastGrillStart, moveGrill, openGrillInThread, openGrills, recordGrillStart, recordStackSeconds, touchGrill, updateGrill, type GrillRow } from "./db/index.ts";
+import { getGrill, lastGrillStart, moveGrill, openGrillInThread, openGrills, PROCESS_STARTED_AT, recordGrillStart, recordStackSeconds, touchGrill, updateGrill, type GrillRow } from "./db/index.ts";
 import { hostRounds } from "./grill-round-host.ts";
 import { DECISION_TEXT, decisionBlocks } from "./grill-decision.ts";
 import { ARCHIVE_MINUTES, BACK, coldStart, GRILL_PORT, GRILL_SKILLS, grillRunnerName, grillSystemPrompt, openingMessage, statusFor } from "./grill.ts";
-import { grillStep, idleGrills } from "./grill-lifecycle.ts";
+import { grillStep, idleGrills, leftBehind } from "./grill-lifecycle.ts";
 import { health, sendMessage, type Connection, type Health } from "./grill-session.ts";
 import { FLUSH_MS, newStream, streamStep, type StreamEvent } from "./grill-stream.ts";
 import { describedTicket } from "./linear.ts";
@@ -36,7 +36,7 @@ const SERVER_DIR = `${GRILL_DIR}/server`;
 const SERVER_FILES = ["package.json", "package-lock.json", "server.mjs", "turn.mjs"];
 /** How long the agent server may take to answer after its process starts. */
 const SERVER_READY_SECONDS = 120;
-/** How long a message waits for a start another process has under way before starting the runner itself. */
+/** How long a message waits for a start under way before starting the runner itself. A start left by an orchestrator that is gone isn't waited for (`leftBehind`). */
 const WAIT_FOR_START_SECONDS = 10 * 60;
 
 const tar = promisify(execFile);
@@ -208,6 +208,12 @@ async function connected(grill: GrillRow): Promise<Connection> {
 /** The connection to a grill that isn't warm, once it is: by starting its runner, or by waiting for the process that is. */
 async function started(grill: GrillRow): Promise<Connection> {
   if (moveGrill(grill.id, "stopped", "starting")) return wake(getGrill(grill.id)!);
+  // Being started by an orchestrator that is gone: nobody to wait for, so this one starts it.
+  const left = getGrill(grill.id);
+  if (left && left.state === "starting" && leftBehind(left, PROCESS_STARTED_AT)) {
+    updateGrill(left.id, { state: "starting" });
+    return wake(getGrill(left.id)!);
+  }
   for (const deadline = Date.now() + WAIT_FOR_START_SECONDS * 1000; Date.now() < deadline; await sleep(1000)) {
     const now = getGrill(grill.id);
     if (!now || now.state === "done" || now.state === "rejected" || now.state === "queued") throw new Error("the grill isn't active any more");

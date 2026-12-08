@@ -221,10 +221,16 @@ const ENDED: GrillState[] = ["done", "rejected"];
 /** The states of the one grill that holds the place: active, or being approved. */
 const HOLDING: GrillState[] = ["starting", "warm", "stopped", "approving"];
 
+/**
+ * When this process started: a grill `starting` or `approving` since before then was left by an
+ * orchestrator that is gone (`leftBehind`, grill-lifecycle.ts). Read before any grill is moved.
+ */
+export const PROCESS_STARTED_AT = new Date().toISOString();
+
 /** A new grill, queued: no thread and no runner yet. `queuedAt` is when its ticket was filed. Returns its row. */
 export function recordGrill(args: { ticketId: string; ticketIdentifier: string; ticketTitle: string; queuedAt: string }): GrillRow {
   const now = new Date().toISOString();
-  const row: GrillRow = { id: randomUUID(), ...args, state: "queued", channel: null, threadTs: null, sandboxId: null, lastActiveAt: now, remindedAt: null, createdAt: now, endedAt: null };
+  const row: GrillRow = { id: randomUUID(), ...args, state: "queued", stateAt: now, channel: null, threadTs: null, sandboxId: null, lastActiveAt: now, remindedAt: null, createdAt: now, endedAt: null };
   db.insert(grills).values(row).run();
   return row;
 }
@@ -261,18 +267,19 @@ export function warmGrills(): number {
   return db.select({ n: count() }).from(grills).where(inArray(grills.state, ["warm", "starting", "approving"])).get()?.n ?? 0;
 }
 
+/** Sets a grill's columns. Setting its state, even to the one it's in, dates it: whoever sets it is at that step now. */
 export function updateGrill(id: string, set: Partial<Pick<GrillRow, "state" | "channel" | "threadTs" | "sandboxId" | "lastActiveAt" | "remindedAt">>): void {
-  db.update(grills).set(set).where(eq(grills.id, id)).run();
+  db.update(grills).set({ ...set, ...(set.state ? { stateAt: new Date().toISOString() } : {}) }).where(eq(grills.id, id)).run();
 }
 
 /**
  * Moves a grill from one state to another, and says whether it did: false when the grill wasn't in
  * `from`, because the other process (the server, or a `fac` command) moved it first. A grill moved
- * to `queued` goes to the back of the queue, and one moved to an end is dated.
+ * to `queued` goes to the back of the queue, one moved to an end is dated, and so is any change of state.
  */
 export function moveGrill(id: string, from: GrillState, to: GrillState): boolean {
   const now = new Date().toISOString();
-  const set = { state: to, ...(to === "queued" ? { queuedAt: now } : {}), ...(ENDED.includes(to) ? { endedAt: now } : {}) };
+  const set = { state: to, ...(to === from ? {} : { stateAt: now }), ...(to === "queued" ? { queuedAt: now } : {}), ...(ENDED.includes(to) ? { endedAt: now } : {}) };
   return db.update(grills).set(set).where(and(eq(grills.id, id), eq(grills.state, from))).run().changes > 0;
 }
 
@@ -284,7 +291,8 @@ export function moveGrill(id: string, from: GrillState, to: GrillState): boolean
 export function promoteGrill(id: string): boolean {
   return db.transaction((tx) => {
     if (tx.select({ id: grills.id }).from(grills).where(inArray(grills.state, HOLDING)).get()) return false;
-    return tx.update(grills).set({ state: "starting", lastActiveAt: new Date().toISOString() }).where(and(eq(grills.id, id), eq(grills.state, "queued"))).run().changes > 0;
+    const now = new Date().toISOString();
+    return tx.update(grills).set({ state: "starting", stateAt: now, lastActiveAt: now }).where(and(eq(grills.id, id), eq(grills.state, "queued"))).run().changes > 0;
   }, { behavior: "immediate" });
 }
 

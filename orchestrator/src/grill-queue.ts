@@ -2,7 +2,7 @@
 // grill (`onGrillEvent`: the next state saved, the actions taken), keeps the queue in step with
 // Linear's tickets labelled `oscar-factory:grill` and promotes the next grill when none is active
 // (`syncGrillQueue`, on a timer in sweeps/index.ts and after a change Linear's webhook reports),
-// records the digest's reminder of a silent grill, and runs the approve sequence when Oscar
+// picks up a grill an orchestrator that is gone left mid-step, records the digest's reminder of a silent grill, and runs the approve sequence when Oscar
 // approves (`approveSequence`, as grill-decision.ts lays it out). Its neighbours: grill-runtime.ts
 // has the actions themselves (the thread, the runner, the session), slack-webhook.ts brings Oscar's
 // messages and clicks, linear-webhook.ts the changes to tickets, and functions/digest.ts reads the queue.
@@ -10,9 +10,9 @@
 // Only the orchestrator's server drives grills. `fac grill` (scripts/factory.ts) only labels the
 // ticket in Linear, and the queue takes it from there.
 import { config } from "./config.ts";
-import { getGrill, hasOpenGrill, moveGrill, openGrills, promoteGrill, recordGrill, recordNotification, touchGrill, updateGrill, type GrillRow } from "./db/index.ts";
-import { APPROVED_LABELS, approvedMessage, childrenToLabel, decided, IMPLEMENT_LABEL, specProblem, ticketsProblem, toSpecMessage, toTicketsMessage, UNAPPROVED_LABELS } from "./grill-decision.ts";
-import { grillStep, nextUp, queueChanges, queueMayChange, REMINDER, reminderDue, type GrillAction, type GrillEvent } from "./grill-lifecycle.ts";
+import { getGrill, hasOpenGrill, moveGrill, openGrills, PROCESS_STARTED_AT, promoteGrill, recordGrill, recordNotification, touchGrill, updateGrill, type GrillRow } from "./db/index.ts";
+import { APPROVED_LABELS, approvedMessage, childrenToLabel, childrenToUnlabel, decided, IMPLEMENT_LABEL, specProblem, ticketsProblem, toSpecMessage, toTicketsMessage, UNAPPROVED_LABELS } from "./grill-decision.ts";
+import { grillStep, leftBehind, nextUp, queueChanges, queueMayChange, REMINDER, reminderDue, type GrillAction, type GrillEvent } from "./grill-lifecycle.ts";
 import { deleteRunner, forward, inTurn, offer, openThread, post, startRunner, stopRunner } from "./grill-runtime.ts";
 import { GRILL_LABEL } from "./labels.ts";
 import { applyLabels, cancelTicket, describedTicket, openTicketsWithLabel, subTickets } from "./linear.ts";
@@ -25,7 +25,8 @@ const QUEUE_PAGE = 250;
 /**
  * Applies an event to a grill: its next state is saved, the actions are taken in order, and the
  * next queued grill is promoted when the step says so. A step that approves the grill is followed
- * by the approve sequence, whose end is the grill's next event. Gives the ticket of the grill it
+ * by the approve sequence, and one that cancels its ticket by `reject finished`: each end is the
+ * grill's next event. Gives the ticket of the grill it
  * promoted, or null. Never rejects: what goes wrong is logged, and said in the thread when the
  * event was Oscar's.
  */
@@ -68,6 +69,12 @@ async function apply(grillId: string, event: GrillEvent, retried = false): Promi
   if (!grill) return NOTHING;
   const step = grillStep(grill.state, event);
   if (event.kind === "message") touchGrill(grill.id);
+  if (event.kind === "orchestrator restarted") {
+    // Again, now that it's this grill's turn: a message may have taken the step over first.
+    if (!leftBehind(grill, PROCESS_STARTED_AT)) return NOTHING;
+    // This orchestrator is at the step now, so the grill isn't left behind, and its silence counts from here.
+    if (step.state === grill.state) updateGrill(grill.id, { state: grill.state, lastActiveAt: new Date().toISOString() });
+  }
   if (step.state !== grill.state) {
     // Only one grill is promoted at a time, whoever asks; any other move is won by one mover.
     const moved = event.kind === "promoted" ? promoteGrill(grill.id) : moveGrill(grill.id, grill.state, step.state);
@@ -79,6 +86,8 @@ async function apply(grillId: string, event: GrillEvent, retried = false): Promi
   let promote = false;
   let approve = false;
   let runnerFailed = false;
+  /** Whether the ticket was cancelled, once a Reject has tried. */
+  let cancelled: boolean | null = null;
   for (const action of step.actions) {
     if (action.do === "promote-next") {
       promote = true;
@@ -93,6 +102,7 @@ async function apply(grillId: string, event: GrillEvent, retried = false): Promi
     if (action.do === "forward" && runnerFailed) continue;
     try {
       await act(getGrill(grillId)!, action);
+      if (action.do === "cancel-ticket") cancelled = true;
     } catch (err) {
       console.warn(`grill ${grill.ticketIdentifier}: ${action.do} failed: ${(err as Error).message}`);
       if (action.do === "open-thread") {
@@ -101,9 +111,14 @@ async function apply(grillId: string, event: GrillEvent, retried = false): Promi
         return NOTHING;
       }
       if (action.do === "start-runner") runnerFailed = true;
+      if (action.do === "cancel-ticket") cancelled = false;
+      // A ticket left without its grill label is taken for one unlabelled outside Slack, which ends the grill.
+      if (action.do === "unapprove") await post(getGrill(grillId)!, `:warning: The ticket's labels couldn't be put back, so check them in Linear (${GRILL_LABEL} keeps this grill open): ${(err as Error).message}`).catch(() => {});
       if (fromOscar) await post(getGrill(grillId)!, `:warning: That didn't work: ${(err as Error).message}`).catch(() => {});
     }
   }
+  // In the same turn: nothing comes between the ticket's cancelling and the grill's end.
+  if (cancelled !== null) return apply(grillId, { kind: "reject finished", ok: cancelled });
   return { promote, approve };
 }
 
@@ -124,27 +139,33 @@ async function act(grill: GrillRow, action: Exclude<GrillAction, { do: "promote-
       return void (await forward(grill.id, action.text));
     case "offer":
       return offer(grill);
+    case "unapprove":
+      return unapprove(grill);
     case "cancel-ticket":
       return cancelTicket(grill.ticketId);
   }
 }
 
-/** The grills whose approve sequence this process is running. */
-const approving = new Set<string>();
+/**
+ * Takes back what an approve sequence that didn't finish set in Linear (grill-decision.ts): the
+ * ticket's labels are as they were before step 2, and no open sub-ticket carries the implement
+ * label. The ticket first: its grill label is what keeps the grill open.
+ */
+async function unapprove(grill: GrillRow): Promise<void> {
+  await applyLabels(grill.ticketId, UNAPPROVED_LABELS);
+  for (const child of childrenToUnlabel(await subTickets(grill.ticketId))) await applyLabels(child.id, { add: [], remove: [IMPLEMENT_LABEL] });
+}
 
 /**
  * Runs the approve sequence for a grill Oscar approved (grill-decision.ts has the steps): the
  * session writes the spec into the ticket, the factory moves the ticket's labels, the session files
- * the sub-tickets, and the thread gets the links. Each step is checked in Linear before the next.
- * Gives whether all of it was done; never rejects. What goes wrong is said in the thread, and a
- * ticket whose labels were already moved gets `oscar-factory:grill` back, so its grill stays open
- * for Oscar to approve again.
+ * the sub-tickets, the factory labels them for implement, and the thread gets the links. Each step
+ * is checked in Linear before the next. Gives whether all of it was done; never rejects. What goes
+ * wrong is said in the thread, and the lifecycle then takes back what was set (`unapprove`).
  */
 async function approveSequence(grillId: string): Promise<boolean> {
   const grill = getGrill(grillId);
   if (!grill) return false;
-  approving.add(grillId);
-  let labelled = false;
   try {
     if (!config.grillLinearSecret) throw new Error("this grill's runner has no access to Linear (GRILL_LINEAR_SECRET is unset), so its session can't write the spec");
     const before = await describedTicket(grill.ticketIdentifier);
@@ -155,26 +176,22 @@ async function approveSequence(grillId: string): Promise<boolean> {
     const spec = specProblem({ before: before.description, after: (await describedTicket(grill.ticketIdentifier))?.description ?? "" });
     if (spec) throw new Error(spec);
 
-    // Before the sub-tickets exist: a sub-ticket is picked up as one of a bulk parent's from its first run.
+    // Before any sub-ticket is labelled: a sub-ticket is picked up as one of a bulk parent's from its first run.
     await applyLabels(grill.ticketId, APPROVED_LABELS);
-    labelled = true;
 
     if (!(await inTurn(grillId, () => forward(grillId, toTicketsMessage(before))))) return false;
     const children = await subTickets(grill.ticketId);
     const tickets = ticketsProblem(children);
     if (tickets) throw new Error(tickets);
+    // Last: the label starts a run on the sub-ticket, and none should run under a grill still open.
     for (const child of childrenToLabel(children)) await applyLabels(child.id, { add: [IMPLEMENT_LABEL], remove: [] });
 
-    labelled = false;
     await post(grill, approvedMessage({ ticket: before, children })).catch((err) => console.warn(`grill ${grill.ticketIdentifier}: couldn't post the links: ${(err as Error).message}`));
     return true;
   } catch (err) {
     console.warn(`grill ${grill.ticketIdentifier}: the approve sequence failed: ${(err as Error).message}`);
     await post(grill, `:warning: Approving didn't finish: ${(err as Error).message}`).catch(() => {});
     return false;
-  } finally {
-    if (labelled) await applyLabels(grill.ticketId, UNAPPROVED_LABELS).catch((err) => console.warn(`grill ${grill.ticketIdentifier}: couldn't put ${GRILL_LABEL} back: ${(err as Error).message}`));
-    approving.delete(grillId);
   }
 }
 
@@ -196,7 +213,8 @@ let syncing: Promise<unknown> = Promise.resolve();
 /**
  * Brings the queue in step with Linear: a grill is queued for each open ticket labelled
  * `oscar-factory:grill` that has none, the grill of a ticket closed or unlabelled outside Slack is
- * ended, the next grill is promoted when none is active, and a reminder is recorded for the digest
+ * ended, a grill an orchestrator that is gone left mid-step is picked up, the next grill is promoted
+ * when none is active, and a reminder is recorded for the digest
  * when the active grill has been silent for 2 days. Gives what it did, or null when that's nothing.
  * Only on the machine that picks tickets up (FACTORY_POLL is `on`), so a laptop never grills.
  */
@@ -219,11 +237,13 @@ async function sync(): Promise<QueueSync | null> {
     promoted = (await onGrillEvent(grill.id, { kind: "ticket closed" })) ?? promoted;
     if (getGrill(grill.id)?.state === "done") ended.push(grill.ticketIdentifier);
   }
-  // A grill left `approving` by a process that is gone: its sequence never ends, and it would hold
-  // the place for good. It goes back to its thread, labelled as a grill again.
-  for (const grill of openGrills().filter((g) => g.state === "approving" && !approving.has(g.id))) {
-    await applyLabels(grill.ticketId, UNAPPROVED_LABELS).catch((err) => console.warn(`grill ${grill.ticketIdentifier}: couldn't put ${GRILL_LABEL} back: ${(err as Error).message}`));
-    await onGrillEvent(grill.id, { kind: "approve finished", ok: false });
+  // A grill left `starting` or `approving` by an orchestrator that is gone: nobody reports the
+  // end of its start or its sequence, and it would hold the place for good. Told by the grill's
+  // row, never by what this process remembers: a deploy forgets that, and a step this process is
+  // at itself, however long it takes, is never taken for one left behind.
+  for (const grill of openGrills().filter((g) => leftBehind(g, PROCESS_STARTED_AT))) {
+    console.log(`grill-queue: ${grill.ticketIdentifier} was left ${grill.state} by an orchestrator that is gone`);
+    await onGrillEvent(grill.id, { kind: "orchestrator restarted", thread: grill.threadTs !== null });
   }
   promoted = (await promoteNext()) ?? promoted;
 

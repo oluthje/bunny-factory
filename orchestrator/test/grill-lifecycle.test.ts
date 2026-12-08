@@ -1,7 +1,7 @@
 // A grill's lifecycle (src/grill-lifecycle.ts): a state plus an event give the next state and the
 // actions to take, and the queue gives which grill is up next.
 import { describe, expect, it } from "vitest";
-import { grillQueueLines, grillStep, idleGrills, leftoverGrillSandboxes, nextUp, queueChanges, queueMayChange, reminderDue, WAKING, type GrillEvent, type GrillState } from "../src/grill-lifecycle.ts";
+import { grillQueueLines, grillStep, idleGrills, leftBehind, leftoverGrillSandboxes, nextUp, queueChanges, queueMayChange, reminderDue, WAKING, type GrillEvent, type GrillState } from "../src/grill-lifecycle.ts";
 
 const AT = Date.parse("2026-12-08T12:00:00Z");
 const minutesAgo = (n: number) => new Date(AT - n * 60_000).toISOString();
@@ -19,10 +19,12 @@ const EVENTS: GrillEvent[] = [
   { kind: "button", action: "reject" },
   { kind: "button", action: "keep-grilling" },
   { kind: "approve finished", ok: true },
+  { kind: "reject finished", ok: true },
   { kind: "idle timeout" },
   { kind: "runner started" },
   { kind: "runner exited" },
   { kind: "ticket closed" },
+  { kind: "orchestrator restarted", thread: true },
 ];
 
 describe("grillStep: the queue", () => {
@@ -135,10 +137,10 @@ describe("grillStep: approve", () => {
     expect(grillStep("approving", { kind: "approve finished", ok: true })).toEqual({ state: "done", actions: [{ do: "delete-runner" }, { do: "promote-next" }] });
   });
 
-  it("goes back to the grill, says so and offers the buttons again, when the sequence fails", () => {
+  it("takes back what the sequence set in Linear, goes back to the grill, says so and offers the buttons again, when the sequence fails", () => {
     const step = grillStep("approving", { kind: "approve finished", ok: false });
     expect(step.state).toBe("warm");
-    expect(step.actions.map((a) => a.do)).toEqual(["post", "offer"]);
+    expect(step.actions.map((a) => a.do)).toEqual(["unapprove", "post", "offer"]);
   });
 
   it("ignores a second click while the sequence runs", () => {
@@ -147,11 +149,26 @@ describe("grillStep: approve", () => {
 });
 
 describe("grillStep: reject and keep grilling", () => {
-  it("cancels the ticket, deletes the runner and promotes the next when Oscar rejects", () => {
+  it("cancels the ticket first when Oscar rejects, and keeps the grill open until that's done: an open labelled ticket with no grill would be queued again", () => {
+    for (const state of ACTIVE) expect(grillStep(state, { kind: "button", action: "reject" }), state).toEqual({ state, actions: [{ do: "cancel-ticket" }] });
+  });
+
+  it("ends the grill, deletes the runner and promotes the next once the ticket is cancelled", () => {
     for (const state of ACTIVE) {
-      expect(grillStep(state, { kind: "button", action: "reject" }).state, state).toBe("rejected");
-      expect(does(state, { kind: "button", action: "reject" }), state).toEqual(["delete-runner", "cancel-ticket", "post", "promote-next"]);
+      expect(grillStep(state, { kind: "reject finished", ok: true }).state, state).toBe("rejected");
+      expect(does(state, { kind: "reject finished", ok: true }), state).toEqual(["delete-runner", "post", "promote-next"]);
     }
+  });
+
+  it("stays open, says so and offers the buttons again, when the ticket couldn't be cancelled", () => {
+    for (const state of ACTIVE) {
+      expect(grillStep(state, { kind: "reject finished", ok: false }).state, state).toBe(state);
+      expect(does(state, { kind: "reject finished", ok: false }), state).toEqual(["post", "offer"]);
+    }
+  });
+
+  it("takes the end of a reject from no grill that isn't active", () => {
+    for (const state of ["queued", "approving", "done", "rejected"] as const) expect(grillStep(state, { kind: "reject finished", ok: true }), state).toEqual({ state, actions: [] });
   });
 
   it("tells the session to go on when Oscar keeps grilling, waking the runner as a message would", () => {
@@ -181,6 +198,50 @@ describe("grillStep: a ticket closed or unlabelled outside Slack", () => {
 
   it("leaves a grill being approved: the approve sequence takes the label off itself", () => {
     expect(grillStep("approving", { kind: "ticket closed" })).toEqual({ state: "approving", actions: [] });
+  });
+});
+
+describe("grillStep: a grill left mid-step by an orchestrator that is gone", () => {
+  it("opens the thread and starts the runner of a grill left starting with no thread, as its promotion would have", () => {
+    expect(grillStep("starting", { kind: "orchestrator restarted", thread: false })).toEqual({ state: "starting", actions: [{ do: "open-thread" }, { do: "start-runner" }] });
+  });
+
+  it("starts the runner of a grill left starting in its thread, and opens no second thread", () => {
+    expect(grillStep("starting", { kind: "orchestrator restarted", thread: true })).toEqual({ state: "starting", actions: [{ do: "start-runner" }] });
+  });
+
+  it("takes back the approve sequence nobody is running, goes back to the grill and offers the buttons again", () => {
+    const step = grillStep("approving", { kind: "orchestrator restarted", thread: true });
+    expect(step.state).toBe("warm");
+    expect(step.actions.map((a) => a.do)).toEqual(["unapprove", "post", "offer"]);
+  });
+
+  it("leaves every grill that wasn't mid-step", () => {
+    for (const state of ["queued", "warm", "stopped", "done", "rejected"] as const) expect(grillStep(state, { kind: "orchestrator restarted", thread: true }), state).toEqual({ state, actions: [] });
+  });
+});
+
+describe("leftBehind", () => {
+  const STARTED = minutesAgo(30);
+  const grill = (state: GrillState, stateAt: string) => ({ state, stateAt });
+
+  it("is true for a grill starting or approving since before this orchestrator started: whoever was at it is gone", () => {
+    for (const state of ["starting", "approving"] as const) expect(leftBehind(grill(state, minutesAgo(31)), STARTED), state).toBe(true);
+  });
+
+  it("is false for a grill this orchestrator moved there itself, however long ago", () => {
+    for (const state of ["starting", "approving"] as const) {
+      expect(leftBehind(grill(state, STARTED), STARTED), state).toBe(false);
+      expect(leftBehind(grill(state, minutesAgo(29)), STARTED), state).toBe(false);
+    }
+  });
+
+  it("is false for a grill nobody is in the middle of", () => {
+    for (const state of ["queued", "warm", "stopped", "done", "rejected"] as const) expect(leftBehind(grill(state, daysAgo(3)), STARTED), state).toBe(false);
+  });
+
+  it("is true for a grill mid-step whose row is older than the record of when it got there", () => {
+    expect(leftBehind(grill("starting", ""), STARTED)).toBe(true);
   });
 });
 
