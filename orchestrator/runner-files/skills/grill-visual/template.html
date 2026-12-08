@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{TOPIC}}: round {{N}}</title>
+<style>
+/* ===== TOKENS: replace with the repo's real values (a pasted :root block is fine). Source: {{TOKEN SOURCE PATH}} ===== */
+/* @font-face { font-family: {{FONT}}; src: url(file:///abs/path/to/Font.woff); } */
+.stage {
+  --ink: #0f172a; --ink-muted: #64748b; --border: #e2e8f0; --bg-subtle: #f1f5f9;
+  --surface: #fff; --brand: #2563eb;
+  font-family: system-ui, sans-serif; color: var(--ink);
+}
+/* ===== END TOKENS ===== */
+
+/* Mock styles: classes that mirror the repo's components, built from their source. */
+
+/* ===== Report chrome: fixed and neutral, kept apart from the product's look ===== */
+:root { --r-ink:#1f2328; --r-muted:#656d76; --r-line:#d0d7de; --r-bg:#f6f8fa; --r-pick:#0969da; }
+* { box-sizing: border-box; }
+body { margin:0; padding:32px 32px 120px; background:var(--r-bg); color:var(--r-ink);
+  font:14px/1.5 -apple-system, system-ui, sans-serif; }
+main { max-width:1200px; margin:0 auto; }
+h1 { font-size:22px; margin:0 0 4px; }
+.lede { color:var(--r-muted); margin:0 0 24px; }
+.panel, section.q { background:#fff; border:1px solid var(--r-line); border-radius:10px; padding:20px; margin:0 0 20px; }
+.panel h2, section.q h2 { font-size:16px; margin:0 0 8px; }
+.qn { color:var(--r-pick); margin-right:6px; }
+.body { margin:0 0 14px; }
+.today { border:1px dashed var(--r-line); border-radius:8px; padding:12px; margin:0 0 14px; }
+.today > .tag { font-size:11px; font-weight:600; text-transform:uppercase; color:var(--r-muted); }
+.opts { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px; }
+label.opt { display:flex; flex-direction:column; gap:6px; border:2px solid var(--r-line); border-radius:8px;
+  padding:12px; cursor:pointer; background:#fff; }
+label.opt:has(input:checked) { border-color:var(--r-pick); box-shadow:0 0 0 3px rgb(9 105 218 / .15); }
+label.opt .t { font-weight:600; display:flex; align-items:center; gap:8px; }
+.rec { font-size:11px; font-weight:600; background:#dafbe1; color:#1a7f37; border-radius:999px; padding:1px 8px; }
+.desc { color:var(--r-muted); }
+.src { font:11px ui-monospace, monospace; color:var(--r-muted); }
+.stage { border-radius:6px; background:var(--r-bg); padding:12px; overflow:auto; }
+textarea { width:100%; min-height:44px; margin-top:12px; font:inherit; padding:8px;
+  border:1px solid var(--r-line); border-radius:6px; }
+#bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--r-line);
+  padding:12px 32px; display:flex; gap:12px; align-items:center; }
+#bar button { font:inherit; font-weight:600; padding:8px 16px; border:0; border-radius:6px;
+  background:var(--r-pick); color:#fff; cursor:pointer; }
+#status { color:var(--r-muted); }
+#out { display:none; position:fixed; bottom:64px; left:32px; right:32px; height:160px; font:12px ui-monospace, monospace; }
+</style>
+<!-- Mermaid, only for diagrams over ~8 nodes:
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({ startOnLoad: true });</script>
+-->
+</head>
+<body>
+<main>
+<h1>{{TOPIC}}: round {{N}}</h1>
+<p class="lede">The first option in each question is my recommendation and is pre-selected. Pick an option, add notes if you like, then click <b>Copy answers</b> and paste the result into Claude.</p>
+
+<div class="panel">
+  <h2>Settled</h2>
+  <ul>
+    <!-- One <li> per decision from earlier rounds. Delete this panel in round 1. -->
+    <li>{{decision}}</li>
+  </ul>
+</div>
+
+<!-- ===== Visual question: copy this section once per question ===== -->
+<section class="q" data-q="Q1" data-title="{{short title}}">
+  <h2><span class="qn">Q1</span>{{question title}}</h2>
+  <p class="body">{{context: what is being decided and why it matters}}</p>
+  <div class="today">
+    <span class="tag">Today</span>
+    <div class="stage"><!-- as built: {{component path}} --></div>
+  </div>
+  <div class="opts">
+    <label class="opt">
+      <span class="t"><input type="radio" name="Q1" value="A: {{full choice, spelled out for the agent}}" checked> A. {{label}} <span class="rec">Recommended</span></span>
+      <span class="desc">{{one-line description}}</span>
+      <div class="stage"><!-- mock: {{component path}} --></div>
+      <span class="src">{{component path}}</span>
+    </label>
+    <label class="opt">
+      <span class="t"><input type="radio" name="Q1" value="B: {{full choice}}"> B. {{label}}</span>
+      <span class="desc">{{one-line description}}</span>
+      <div class="stage"><!-- mock --></div>
+      <span class="src">{{component path}}</span>
+    </label>
+  </div>
+  <textarea placeholder="Notes (optional)"></textarea>
+</section>
+
+<!-- ===== Text question: same layout with no stage ===== -->
+<section class="q" data-q="Q2" data-title="{{short title}}">
+  <h2><span class="qn">Q2</span>{{question title}}</h2>
+  <p class="body">{{context}}</p>
+  <div class="opts">
+    <label class="opt">
+      <span class="t"><input type="radio" name="Q2" value="A: {{full choice}}" checked> A. {{label}} <span class="rec">Recommended</span></span>
+      <span class="desc">{{one-line description}}</span>
+    </label>
+    <label class="opt">
+      <span class="t"><input type="radio" name="Q2" value="B: {{full choice}}"> B. {{label}}</span>
+      <span class="desc">{{one-line description}}</span>
+    </label>
+  </div>
+  <textarea placeholder="Notes (optional)"></textarea>
+</section>
+
+<div class="panel">
+  <h2>Anything else?</h2>
+  <p class="body">Unless you object, I'll also:</p>
+  <ul><li>{{default the agent will take}}</li></ul>
+  <textarea data-q="Other" placeholder="Anything we didn't ask that we should know?"></textarea>
+</div>
+</main>
+
+<div id="bar"><button id="copy">Copy answers</button><span id="status"></span></div>
+<textarea id="out" readonly></textarea>
+
+<script>
+document.getElementById('copy').onclick = async () => {
+  const lines = [document.title.replace(/: round/, ' answers (round') + '):'];
+  document.querySelectorAll('section.q[data-q]').forEach(s => {
+    const c = s.querySelector('input:checked');
+    const n = s.querySelector('textarea').value.trim();
+    lines.push(`${s.dataset.q} (${s.dataset.title}): ${c ? c.value : '(no answer)'}${n ? `\n   note: ${n}` : ''}`);
+  });
+  const other = document.querySelector('textarea[data-q="Other"]');
+  if (other && other.value.trim()) lines.push(`Other: ${other.value.trim()}`);
+  const text = lines.join('\n');
+  const out = document.getElementById('out');
+  out.value = text;
+  try {
+    await navigator.clipboard.writeText(text);
+    out.style.display = 'none';
+    document.getElementById('status').textContent = 'Copied. Paste it into Claude.';
+  } catch {
+    out.style.display = 'block'; out.select();
+    document.getElementById('status').textContent = 'Clipboard blocked: copy the text in the box.';
+  }
+};
+</script>
+</body>
+</html>

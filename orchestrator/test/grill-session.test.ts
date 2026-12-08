@@ -16,4 +16,13 @@ describe("sessionEvents", () => {
   it("skips blank lines and lines that aren't an event", () => {
     expect(sessionEvents("", '\n<html>502</html>\n{"no":"type"}\n{"type":"alive"}\n').events).toEqual([{ type: "alive" }]);
   });
+
+  it("gives a visual round the session wrote, by its number", () => {
+    expect(sessionEvents("", '{"type":"round","round":2}\n{"type":"end","ok":true}\n').events).toEqual([{ type: "round", round: 2 }, { type: "end", ok: true }]);
+  });
+
+  it("skips a round whose number isn't one a round can have", () => {
+    const lines = ['{"type":"round"}', '{"type":"round","round":"../../etc/passwd"}', '{"type":"round","round":0}', '{"type":"round","round":1.5}', '{"type":"round","round":10000}'];
+    expect(sessionEvents("", lines.join("\n") + "\n").events).toEqual([]);
+  });
 });

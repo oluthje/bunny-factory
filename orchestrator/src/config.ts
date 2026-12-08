@@ -87,5 +87,12 @@ export const config = {
    * Secret must exist in the Daytona organization, or the runner can't be created.
    */
   grillLinearSecret: process.env.GRILL_LINEAR_SECRET || null,
+  /**
+   * The orchestrator's address as Oscar's browser reaches it, such as
+   * `https://oscar-bunny-factory.fly.dev`: what a grill's hosted round is linked under
+   * (src/grill-round-host.ts). Unset, it is the origin Inngest is told to call (fly.toml sets that
+   * one); with neither, a round can't be linked and the grill's thread says so.
+   */
+  publicUrl: process.env.FACTORY_PUBLIC_URL || process.env.INNGEST_SERVE_ORIGIN || null,
   daytonaApiKey: () => required("DAYTONA_API_KEY"),
 };

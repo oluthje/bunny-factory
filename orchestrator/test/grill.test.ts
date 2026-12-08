@@ -1,7 +1,10 @@
 // The grill runtime's decisions (src/grill.ts): what Oscar's message needs before it can reach the
 // session, which runners to stop, what a cold start took, and what the session is told.
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { coldStart, grillSystemPrompt, idleGrills, messagePlan, openingMessage, renderGrills, runSlots, statusFor, WAKING } from "../src/grill.ts";
+import { SKILLS_DIR } from "../src/prompt.ts";
+import { coldStart, GRILL_SKILLS, grillSystemPrompt, idleGrills, messagePlan, openingMessage, renderGrills, runSlots, statusFor, WAKING } from "../src/grill.ts";
 
 const AT = Date.parse("2026-12-08T12:00:00Z");
 const minutesAgo = (n: number) => new Date(AT - n * 60_000).toISOString();
@@ -86,6 +89,33 @@ describe("grillSystemPrompt", () => {
 
   it("says the runner can't push", () => {
     expect(grillSystemPrompt({ ticket, linear: true })).toMatch(/can't push/);
+  });
+
+  it("has the session grill with grill-visual, read by path since the Skill tool won't load it", () => {
+    const prompt = grillSystemPrompt({ ticket, linear: true });
+    expect(prompt).toContain("~/.claude/skills/grill-visual/SKILL.md");
+    expect(prompt).toContain("disable-model-invocation");
+    expect(prompt).toMatch(/`grilling`.* Skill tool/);
+  });
+
+  it("overrides grill-visual's local-only parts: where a round is written, no `open`, and fonts inlined as base64", () => {
+    const prompt = grillSystemPrompt({ ticket, linear: true });
+    expect(prompt).toContain("`~/grill/rounds/round-<n>.html`");
+    expect(prompt).toContain("not under `~/development/_tmp_ignore`");
+    expect(prompt).toMatch(/Don't run `open`/);
+    expect(prompt).toMatch(/base64/);
+    expect(prompt).toMatch(/never .*`file:\/\/`/);
+    expect(prompt).toContain("~/bunny/app/public/fonts");
+  });
+
+  it("names every skill a grill's runner gets, and each is there to ship", () => {
+    const prompt = grillSystemPrompt({ ticket, linear: true });
+    expect(GRILL_SKILLS).toEqual(["factory-stack", "grill-visual", "grilling"]);
+    for (const skill of GRILL_SKILLS) {
+      expect(prompt, skill).toContain(`\`${skill}\``);
+      expect(fs.existsSync(path.join(SKILLS_DIR, skill, "SKILL.md")), skill).toBe(true);
+    }
+    for (const file of ["REPOS.md", "template.html"]) expect(fs.existsSync(path.join(SKILLS_DIR, "grill-visual", file)), file).toBe(true);
   });
 });
 
