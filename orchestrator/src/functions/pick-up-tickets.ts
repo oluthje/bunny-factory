@@ -1,5 +1,6 @@
 import { config } from "../config.ts";
-import { countRuns, getCursor, getFactoryState, recordPoll, recordRun, runsInFlight, setCursor, ticketRunInFlight } from "../db/index.ts";
+import { countRuns, getCursor, getFactoryState, recordPoll, recordRun, runsInFlight, setCursor, ticketRunInFlight, warmGrills } from "../db/index.ts";
+import { runSlots } from "../grill.ts";
 import { applyLabels, comment, fetchOptedInTickets, ticketBlockers } from "../linear.ts";
 import { blockedBy, cursorAfterPoll, decideRuns, linearComment, mayStartRuns, selectNewTickets } from "../logic.ts";
 import { inngest, LINEAR_CHANGED, RUN_REQUESTED } from "../inngest.ts";
@@ -24,7 +25,8 @@ const CURSOR = "linear.updatedAt";
  *   free slots, oldest ticket first. The rest keep their task label and wait in Linear, and the
  *   cursor stops short of the first of them, so the next pass fetches them again. A run's end changes
  *   its ticket's labels, and that change's webhook is the next pass. Inngest can't hold runs apart
- *   (see runTicket).
+ *   (see runTicket). A grill's runner, while it's up, takes one of the slots (grill.ts, `runSlots`);
+ *   the grill itself never waits for one.
  * - Past the loop cap the task isn't started, and the ticket waits on Oscar.
  * - A ticket with an open blocker (a "blocked by" relation to a ticket neither done nor cancelled)
  *   isn't started, and the cursor passes it: the comment its last blocker's merge posts when it
@@ -75,7 +77,7 @@ export const pickUpTickets = inngest.createFunction(
 
     // Oldest first: once the free slots are taken, every later ticket waits.
     const decided = await step.run("record-runs", () => {
-      const free = config.maxRuns - runsInFlight();
+      const free = runSlots({ maxRuns: config.maxRuns, runsInFlight: runsInFlight(), warmGrills: warmGrills() });
       return decideRuns(runnable, free, (ticket, task) => countRuns(ticket.id, task) >= LOOP_CAP).map((d) => ({
         ...d,
         runId: d.outcome === "started" ? recordRun({ ticketId: d.ticket.id, ticketIdentifier: d.ticket.identifier, task: d.task, trigger: "linear-label" }) : null,

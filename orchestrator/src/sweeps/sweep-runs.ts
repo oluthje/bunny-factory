@@ -5,6 +5,7 @@
 // - A run in flight whose heartbeat (heartbeat.ts) is older than LOST_AFTER_MINUTES is closed as
 //   failed: its sandbox deleted, the ticket told, and its labels moved on to human-needed.
 // - A factory sandbox whose run this orchestrator has finished is deleted: a run's own delete failed.
+//   So is one whose grill has ended (grill-lifecycle.ts, `leftoverGrillSandboxes`).
 // - Run folders on the data volume are pruned: older than 30 days, or oldest first while the volume
 //   is short of space. Never a run in flight's, the mirrors or factory.db; SQLite rows are kept.
 // - A finished run's inputs (`in/`, the repo bundles) are deleted, for runs that ended before their
@@ -12,8 +13,9 @@
 // It keeps running while the factory is stopped (`fac stop`). One lost run or sandbox that fails
 // to clean up doesn't hold up the rest: the next sweep tries it again.
 // The pure decisions are `isLostRun`, `leftoverSandboxes` and `runFoldersToPrune` in logic.ts.
-import { runsOpen, runStatuses } from "../db/index.ts";
+import { grillStates, runsOpen, runStatuses } from "../db/index.ts";
 import { deleteRunFolder, deleteRunInputs, runFolders, volumeSpace } from "../disk.ts";
+import { leftoverGrillSandboxes } from "../grill-lifecycle.ts";
 import { isLostRun, leftoverSandboxes, runFoldersToPrune, sandboxName } from "../logic.ts";
 import { deleteSandbox, listFactorySandboxes } from "../sandbox.ts";
 import { finish } from "../task.ts";
@@ -55,7 +57,8 @@ export async function sweepRuns() {
 
   const sandboxes = await listFactorySandboxes();
   const statuses = runStatuses(sandboxes.flatMap((s) => (s.runId ? [s.runId] : [])));
-  const leftover = new Set(leftoverSandboxes(sandboxes, statuses));
+  const grillStatesNow = grillStates(sandboxes.flatMap((s) => (s.grillId ? [s.grillId] : [])));
+  const leftover = new Set([...leftoverSandboxes(sandboxes, statuses), ...leftoverGrillSandboxes(sandboxes, grillStatesNow)]);
   const deleted: string[] = [];
   for (const sb of sandboxes.filter((s) => leftover.has(s.id))) {
     if (await attempt(`delete ${sb.name}`, () => deleteSandbox(sb.id))) deleted.push(sb.name);

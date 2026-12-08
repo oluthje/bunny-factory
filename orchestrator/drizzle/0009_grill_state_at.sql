@@ -1,0 +1,1 @@
+ALTER TABLE `grills` ADD `state_at` text DEFAULT '' NOT NULL;

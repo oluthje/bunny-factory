@@ -1,4 +1,4 @@
-import { closeIfOpen } from "../db/index.ts";
+import { closeIfOpen, recordRunNotification } from "../db/index.ts";
 import { inngest } from "../inngest.ts";
 import { applyLabels, comment } from "../linear.ts";
 import { linearComment, sandboxName, type Ticket } from "../logic.ts";
@@ -27,6 +27,8 @@ export const runCancelled = inngest.createFunction(
     await step.run("report", async () => {
       await comment(ticket.id, linearComment("The run was stopped before it finished.", runId));
       await applyLabels(ticket.id, finished(task, { status: "cancelled", next: "human" }));
+      // Last, so a retry of this step records it once.
+      recordRunNotification(runId, "held", "The run was stopped before it finished.");
     });
   },
 );
