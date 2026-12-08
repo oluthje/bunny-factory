@@ -4,6 +4,8 @@ A software factory for Bunny: agents that turn tickets, PRs and schedules into m
 
 The orchestrator runs on Fly.io as the app `oscar-bunny-factory`: one always-on machine, with a 40 GB volume at `/data` holding `factory.db`, the git mirrors and the run folders. The laptop never starts runs: only a machine with the secret `FACTORY_POLL=on` does, and only Fly has it. Linear's webhook calls the Fly machine at `/webhooks/linear`, signed with `LINEAR_WEBHOOK_SECRET`. Local work means tests (`cd orchestrator && npm test`).
 
+Everything waiting on Oscar reaches him as the digest: one Slack DM on the hour, weekdays 08:00–18:00 Copenhagen time, and none for an hour with nothing new. It needs the Fly secrets `SLACK_BOT_TOKEN` (the Bunny Factory app's bot token) and `SLACK_OSCAR_USER_ID` (Oscar's Slack member ID, the same one [the Slack bot](#the-slack-bot) listens to); with either unset, the notifications wait unsent.
+
 ## The `fac` CLI
 
 `bin/fac` drives the factory on Fly. Put it on your PATH once:
@@ -38,3 +40,7 @@ A run deletes its inputs (`in/`, a bundle of every repo, about 350 MB) once it h
 ## Setting up Fly from scratch
 
 [orchestrator/scripts/fly-cutover.sh](orchestrator/scripts/fly-cutover.sh) walks through the steps only a human can do: stopping the local orchestrator, creating the app, volume and secrets, the first deploy, copying `factory.db` up, syncing Inngest Cloud, and the deploy token for GitHub. Run it from the repo root.
+
+## The Slack bot
+
+Oscar DMs the Bunny Factory Slack app, and Slack's Events API calls `/webhooks/slack` on the orchestrator, which listens to him only. [orchestrator/scripts/slack-bot-setup.sh](orchestrator/scripts/slack-bot-setup.sh) walks through the setup: the signing secret and Oscar's member ID (in `.env` and as Fly secrets), the app's scopes, and the events and buttons URLs. Run it from the repo root, after a deploy that has the endpoint.

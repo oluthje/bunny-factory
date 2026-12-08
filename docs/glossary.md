@@ -30,6 +30,10 @@ _Avoid_: server, host, box, compute, sandbox
 A refactor a scan proposes, filed as its own ticket. A refactor-scan run files its strongest findings, at most 3, each labelled `oscar-factory:grill` to wait for Oscar's grill. A deepen-scan run files a deepening, a refactor that would turn shallow modules into a deep one, where a deepen-refute run argues against it and recommends `do it`, `don't` or `not yet`. A human decides.
 _Avoid_: suggestion, opportunity, proposal
 
+**Digest**:
+The hourly Slack DM listing everything waiting on Oscar: tickets that need his merge, bulk branches ready for review, and runs that failed or were held. Built from **notifications**, the rows the orchestrator records when a run ends waiting on him or a bulk branch's PR into main is ready. Sent on weekdays 08:00–18:00 Copenhagen time, and never for an hour with nothing new.
+_Avoid_: summary, report, alert
+
 ## QA
 
 **QA scope**:
