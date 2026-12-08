@@ -1,9 +1,11 @@
 // The Slack inbound seam: what one raw request to /webhooks/slack means. It checks Slack's
-// signature and gives the event (Oscar's DM to the bot, his message in a grill's thread, or Slack's
-// check of the events URL), or "ignored" with the reason. Pure: no I/O, and the clock and the
+// signature and gives the event (Oscar's DM to the bot, his message in a grill's thread, his click
+// on a button under a settled grill, or Slack's check of the events URL), or "ignored" with the
+// reason. Events arrive as JSON, and clicks (Slack's interactivity) form-encoded, at the same URL. Pure: no I/O, and the clock and the
 // lookup of a thread's grill are passed in. The endpoint that answers
 // Slack and acts on the event is slack-webhook.ts; the calls to Slack are in slack.ts.
 import crypto from "node:crypto";
+import type { GrillButton } from "./grill-lifecycle.ts";
 
 /** A message Oscar sent the bot in their DM, outside any thread. */
 export type SlackDm = { kind: "dm"; channel: string; ts: string; threadTs: null; text: string };
@@ -11,12 +13,23 @@ export type SlackDm = { kind: "dm"; channel: string; ts: string; threadTs: null;
 /** A message Oscar sent in a grill's thread. `grill` is the grill's id, `threadTs` its thread. */
 export type GrillMessage = { kind: "grill message"; grill: string; channel: string; ts: string; threadTs: string; text: string };
 
+/**
+ * Oscar's click on one of the buttons under a settled grill (grill-decision.ts posts them).
+ * `grill` is the grill's id, which the button carries; `messageTs` is the message the buttons are in.
+ */
+export type GrillButtonClick = { kind: "grill button"; grill: string; action: GrillButton; channel: string; messageTs: string };
+
+/** The `block_id` of the buttons under a settled grill, and each button's `action_id`. */
+export const DECISION_BLOCK = "grill-decision";
+export const BUTTONS: readonly GrillButton[] = ["approve", "reject", "keep-grilling"];
+
 export type SlackInbound =
   | SlackDm
   | GrillMessage
+  | GrillButtonClick
   /** Slack checking the events URL when it's saved: the answer is the challenge. */
   | { kind: "challenge"; challenge: string }
-  | { kind: "ignored"; reason: "bad signature" | "retry" | "another user" | "not a message from a person" | "not a DM" | "unknown thread" | "unreadable" };
+  | { kind: "ignored"; reason: "bad signature" | "retry" | "another user" | "not a message from a person" | "not a DM" | "unknown thread" | "unknown button" | "unreadable" };
 
 /** The raw body as Slack sent it, byte for byte (the signature covers it), and the request's headers. */
 export type SlackRequest = { body: string; headers: Record<string, string | string[] | undefined> };
@@ -39,6 +52,8 @@ export function slackInbound(
   // handled or is being handled, so a retry never gets a second reply.
   if (header(request, "x-slack-retry-num")) return ignored("retry");
 
+  if (request.body.startsWith("payload=")) return interaction(request.body, oscar);
+
   const payload = parse(request.body);
   if (payload?.type === "url_verification" && typeof payload.challenge === "string") return { kind: "challenge", challenge: payload.challenge };
   if (payload?.type !== "event_callback" || !payload.event || typeof payload.event !== "object") return ignored("unreadable");
@@ -53,6 +68,25 @@ export function slackInbound(
   if (typeof event.thread_ts !== "string") return { kind: "dm", ...message, threadTs: null };
   const grill = grillOf(event.channel, event.thread_ts);
   return grill === null ? ignored("unknown thread") : { kind: "grill message", grill, ...message, threadTs: event.thread_ts };
+}
+
+/**
+ * What an interactivity delivery means: the body is a form with one field, `payload`, holding JSON.
+ * The grill is the one the button's `value` names: the buttons are the bot's own, and Slack signed
+ * the click, so nothing else is looked up here. A click for a grill that has ended changes nothing
+ * (grill-lifecycle.ts).
+ */
+function interaction(body: string, oscar: string): SlackInbound {
+  const payload = parse(new URLSearchParams(body).get("payload") ?? "");
+  if (payload?.type !== "block_actions") return ignored("unreadable");
+  if ((payload.user as { id?: unknown } | undefined)?.id !== oscar) return ignored("another user");
+  const channel = (payload.channel as { id?: unknown } | undefined)?.id;
+  const messageTs = (payload.message as { ts?: unknown } | undefined)?.ts;
+  if (typeof channel !== "string" || typeof messageTs !== "string") return ignored("unreadable");
+  const [click] = Array.isArray(payload.actions) ? (payload.actions as Record<string, unknown>[]) : [];
+  const action = BUTTONS.find((b) => b === click?.action_id);
+  if (!click || click.block_id !== DECISION_BLOCK || !action || typeof click.value !== "string" || !click.value) return ignored("unknown button");
+  return { kind: "grill button", grill: click.value, action, channel, messageTs };
 }
 
 const ignored = (reason: Extract<SlackInbound, { kind: "ignored" }>["reason"]): SlackInbound => ({ kind: "ignored", reason });

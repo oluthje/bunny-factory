@@ -1,22 +1,41 @@
-// The grill queue (src/grill-queue.ts): Linear's labelled tickets and Oscar's messages in, and out
-// what happens to the grills: which one holds the place, what its thread and runner are asked to do,
-// and what the digest says. Linear, Slack and the runner (grill-runtime.ts) are stand-ins; the
-// decisions (grill-lifecycle.ts) and SQLite are real.
+// The grill queue (src/grill-queue.ts): Linear's labelled tickets, Oscar's messages and his clicks
+// on a settled grill's buttons in, and out what happens to the grills: which one holds the place,
+// what its thread, its runner and its ticket are asked to do, and what the digest says. Linear,
+// Slack and the runner (grill-runtime.ts) are stand-ins; the decisions (grill-lifecycle.ts,
+// grill-decision.ts) and SQLite are real.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 process.env.FACTORY_POLL = "on";
 process.env.SLACK_OSCAR_USER_ID = "U0OSCAR";
 process.env.SLACK_BOT_TOKEN = "xoxb-test";
+process.env.GRILL_LINEAR_SECRET = "grill-linear-key";
 
 type Labelled = { id: string; identifier: string; title: string; url: string; description: string; createdAt: string };
 const ticket = (n: number, createdAt: string): Labelled => ({ id: `t${n}`, identifier: `REC-${n}`, title: `Candidate ${n}`, url: `https://linear.app/bunnyinc/issue/REC-${n}`, description: "The report card.", createdAt });
 
 /** Linear's open tickets labelled `oscar-factory:grill`, newest first as Linear gives them. */
 let labelled: Labelled[] = [];
-vi.mock("../src/linear.ts", () => ({ openTicketsWithLabel: async () => labelled }));
+type Child = { id: string; identifier: string; title: string; url: string; description: string; labels: string[]; state: "open" | "done" | "cancelled" };
+/** Each ticket's sub-tickets in Linear, by the parent's id. */
+const children: Record<string, Child[]> = {};
+const child = (n: number, labels: string[]): Child => ({ id: `t${n}`, identifier: `REC-${n}`, title: `Slice ${n}`, url: `https://linear.app/bunnyinc/issue/REC-${n}`, description: "", labels, state: "open" });
+const named = (id: string) => `REC-${id.slice(1)}`;
+vi.mock("../src/linear.ts", () => ({
+  openTicketsWithLabel: async () => labelled,
+  describedTicket: async (identifier: string) => labelled.find((t) => t.identifier === identifier) ?? null,
+  subTickets: async (ticketId: string) => children[ticketId] ?? [],
+  applyLabels: async (ticketId: string, change: { add: string[]; remove: string[] }) => void did.push(`labels ${named(ticketId)}: +${change.add.join(",")} -${change.remove.join(",")}`),
+  cancelTicket: async (ticketId: string) => {
+    did.push(`cancel-ticket ${named(ticketId)}`);
+    labelled = labelled.filter((t) => t.id !== ticketId);
+  },
+}));
+vi.mock("../src/slack.ts", () => ({ replaceMessage: async (channel: string, ts: string, text: string) => void did.push(`buttons ${channel} ${ts} become: ${text}`) }));
 
-/** What the runner and the thread were asked to do, as `<action> <ticket>`. */
+/** What the runner, the thread and the ticket were asked to do, as `<action> <ticket>`. */
 const did: string[] = [];
+/** What the grill's session does in Linear when it gets a message: nothing, until a test says. */
+let session: (text: string) => boolean = () => true;
 vi.mock("../src/grill-runtime.ts", async () => {
   const { getGrill, moveGrill, updateGrill } = await import("../src/db/index.ts");
   type Row = NonNullable<ReturnType<typeof getGrill>>;
@@ -33,18 +52,30 @@ vi.mock("../src/grill-runtime.ts", async () => {
     stopRunner: async (grill: Row) => void did.push(`stop-runner ${grill.ticketIdentifier}`),
     deleteRunner: async (grill: Row) => void did.push(`delete-runner ${grill.ticketIdentifier}`),
     post: async (grill: Row, text: string) => void did.push(`post ${grill.ticketIdentifier}: ${text}`),
-    forward: async (grillId: string, text: string) => void did.push(`forward ${getGrill(grillId)!.ticketIdentifier}: ${text}`),
+    forward: async (grillId: string, text: string) => {
+      did.push(`forward ${getGrill(grillId)!.ticketIdentifier}: ${text}`);
+      return session(text);
+    },
+    offer: async (grill: Row) => void did.push(`offer ${grill.ticketIdentifier}`),
   };
 });
 
 const { openGrillInThread, openGrills, unsentNotifications } = await import("../src/db/index.ts");
 const { buildDigest } = await import("../src/digest.ts");
 const { grillQueueLines } = await import("../src/grill-lifecycle.ts");
-const { onGrillMessage, syncGrillQueue } = await import("../src/grill-queue.ts");
+const { onGrillButton, onGrillMessage, syncGrillQueue } = await import("../src/grill-queue.ts");
+const { getGrill } = await import("../src/db/index.ts");
 
 const states = () => Object.fromEntries(openGrills().map((g) => [g.ticketIdentifier, g.state]));
 const say = (identifier: string, text: string) =>
   onGrillMessage({ kind: "grill message", grill: openGrillInThread("D1", `thread-${identifier}`)!.id, channel: "D1", ts: "1.1", threadTs: `thread-${identifier}`, text });
+
+const click = (grill: string, action: "approve" | "reject" | "keep-grilling") => onGrillButton({ kind: "grill button", grill, action, channel: "D1", messageTs: "7.7" });
+const grillFor = (identifier: string) => openGrillInThread("D1", `thread-${identifier}`)!.id;
+/** Checks what was done against how each should start: a prompt to the session is long. */
+const expectDid = (starts: string[]) => {
+  expect(did.map((d, i) => (starts[i] !== undefined && d.startsWith(starts[i]!) ? starts[i] : d))).toEqual(starts);
+};
 
 // One story, in order: the tests share the queue they build.
 describe("the grill queue", () => {
@@ -109,5 +140,92 @@ describe("the grill queue", () => {
     expect(await syncGrillQueue()).toEqual({ queued: [], ended: ["REC-3"], promoted: "REC-1", reminded: [] });
     expect(did.slice(-2)).toEqual(["back in thread REC-1", "start-runner REC-1"]);
     expect(states()).toEqual({ "REC-1": "warm" });
+  });
+
+  it("goes on with the grill when Oscar clicks Keep grilling, and takes the buttons off", async () => {
+    await click(grillFor("REC-1"), "keep-grilling");
+    expect(did).toEqual(["buttons D1 7.7 become: :speech_balloon: *Keep grilling*", expect.stringMatching(/^forward REC-1: <runner-note>Oscar clicked Keep grilling/)]);
+    expect(states()).toEqual({ "REC-1": "warm" });
+  });
+
+  it("goes back to the grill and offers the buttons again when Oscar approves but the session writes no spec", async () => {
+    await click(grillFor("REC-1"), "approve");
+    expectDid([
+      "buttons D1 7.7 become: :white_check_mark: *Approved*",
+      "forward REC-1: <runner-note>Oscar clicked Approve. Write the spec n",
+      "post REC-1: :warning: Approving didn't finish: the ticket's descri",
+      "post REC-1: :warning: The spec and the tickets weren't finished. T",
+      "offer REC-1",
+    ]);
+    expect(states()).toEqual({ "REC-1": "warm" });
+  });
+
+  it("puts the grill label back when the spec was written and the ticket labelled, but no sub-ticket was filed", async () => {
+    session = (text) => {
+      if (text.includes("to-spec")) labelled = labelled.map((t) => ({ ...t, description: "## Problem Statement\n\nThe builder does three jobs." }));
+      return true;
+    };
+    await click(grillFor("REC-1"), "approve");
+    expectDid([
+      "buttons D1 7.7 become: :white_check_mark: *Approved*",
+      "forward REC-1: <runner-note>Oscar clicked Approve. Write the spec n",
+      "labels REC-1: +oscar-factory:bulk,oscar-factory:skip-review -oscar-factory:grill",
+      "forward REC-1: <runner-note>The spec is in REC-1, which the factory",
+      "post REC-1: :warning: Approving didn't finish: no sub-ticket was f",
+      "labels REC-1: +oscar-factory:grill -",
+      "post REC-1: :warning: The spec and the tickets weren't finished. T",
+      "offer REC-1",
+    ]);
+    expect(states()).toEqual({ "REC-1": "warm" });
+  });
+
+  it("approves: the spec, then the ticket's labels, then the sub-tickets labelled for implement, then the links, and the next grill", async () => {
+    labelled = [ticket(4, "2026-12-09T08:00:00.000Z"), ...labelled];
+    await syncGrillQueue();
+    did.length = 0;
+    session = (text) => {
+      if (text.includes("to-tickets")) children.t1 = [child(11, ["oscar-factory:implement"]), child(12, [])];
+      return true;
+    };
+    const id = grillFor("REC-1");
+    await click(id, "approve");
+    expectDid([
+      "buttons D1 7.7 become: :white_check_mark: *Approved*",
+      "forward REC-1: <runner-note>Oscar clicked Approve. Write the spec n",
+      "labels REC-1: +oscar-factory:bulk,oscar-factory:skip-review -oscar-factory:grill",
+      "forward REC-1: <runner-note>The spec is in REC-1, which the factory",
+      "labels REC-12: +oscar-factory:implement -",
+      "post REC-1: :white_check_mark: *Approved.* The spec is in <https:/",
+      "delete-runner REC-1",
+      "open-thread REC-4",
+      "start-runner REC-4",
+    ]);
+    const links = did.find((d) => d.startsWith("post REC-1: :white_check_mark:"))!;
+    for (const identifier of ["REC-1", "REC-11", "REC-12"]) expect(links, identifier).toContain(`<https://linear.app/bunnyinc/issue/${identifier}|${identifier}>`);
+    expect(getGrill(id)!.state).toBe("done");
+    expect(states()).toEqual({ "REC-4": "warm" });
+  });
+
+  it("leaves an approved grill ended when Linear then shows its ticket without the grill label", async () => {
+    labelled = labelled.filter((t) => t.identifier !== "REC-1");
+    expect(await syncGrillQueue()).toBeNull();
+  });
+
+  it("rejects: the runner is deleted, the ticket cancelled, and the next grill starts", async () => {
+    labelled = [ticket(5, "2026-12-09T09:00:00.000Z"), ...labelled];
+    await syncGrillQueue();
+    did.length = 0;
+    const id = grillFor("REC-4");
+    await click(id, "reject");
+    expect(did).toEqual(["buttons D1 7.7 become: :x: *Rejected*", "delete-runner REC-4", "cancel-ticket REC-4", expect.stringContaining("post REC-4: _Rejected"), "open-thread REC-5", "start-runner REC-5"]);
+    expect(getGrill(id)!.state).toBe("rejected");
+    expect(states()).toEqual({ "REC-5": "warm" });
+  });
+
+  it("does nothing on a click that comes after the grill ended, but says so where the buttons were", async () => {
+    const ended = openGrills().length;
+    await onGrillButton({ kind: "grill button", grill: "no-such-grill", action: "approve", channel: "D1", messageTs: "7.7" });
+    expect(did).toEqual(["buttons D1 7.7 become: _This grill has ended._"]);
+    expect(openGrills()).toHaveLength(ended);
   });
 });

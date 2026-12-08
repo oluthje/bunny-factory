@@ -1,8 +1,8 @@
 // A grill's runtime, done: the runner and the session on it, and the I/O around them. It opens a
 // grill's thread (`openThread`), starts, stops and deletes its runner (`startRunner`, `stopRunner`,
 // `deleteRunner`), takes a message to the session on the runner and streams the reply back,
-// followed by a link to each visual round the session wrote in the turn (`forward`, with
-// grill-round-host.ts), and stops the runners of idle grills (`sweepGrills`, on a timer in sweeps/index.ts).
+// followed by a link to each visual round the session wrote in the turn and by the buttons when the
+// session says the grill is settled (`forward`, with grill-round-host.ts and grill-decision.ts), and stops the runners of idle grills (`sweepGrills`, on a timer in sweeps/index.ts).
 // Each of those is one action of a grill's lifecycle: grill-lifecycle.ts decides which to take, and
 // grill-queue.ts calls them, one piece of a grill's work at a time (`inTurn`). Its other
 // neighbours: sandbox.ts is Daytona, grill-session.ts the wire to the agent server, slack.ts Slack,
@@ -19,6 +19,7 @@ import type { Sandbox } from "@daytonaio/sdk";
 import { config } from "./config.ts";
 import { getGrill, lastGrillStart, moveGrill, openGrillInThread, openGrills, recordGrillStart, recordStackSeconds, touchGrill, updateGrill, type GrillRow } from "./db/index.ts";
 import { hostRounds } from "./grill-round-host.ts";
+import { DECISION_TEXT, decisionBlocks } from "./grill-decision.ts";
 import { ARCHIVE_MINUTES, BACK, coldStart, GRILL_PORT, GRILL_SKILLS, grillRunnerName, grillSystemPrompt, openingMessage, statusFor } from "./grill.ts";
 import { grillStep, idleGrills } from "./grill-lifecycle.ts";
 import { health, sendMessage, type Connection, type Health } from "./grill-session.ts";
@@ -27,7 +28,7 @@ import { describedTicket } from "./linear.ts";
 import { RUNNER_FILES_DIR, SETTINGS_FILE, SKILLS_DIR } from "./prompt.ts";
 import { HOME } from "./runner-paths.ts";
 import { createGrillSandbox, deleteSandbox, getSandbox, previewLink, sh, startBackground, startGrillSandbox, stopGrillSandbox, upload } from "./sandbox.ts";
-import { appendStream, postMarkdown, postMessage, setStatus, startStream, startThread, stopStream, type Thread } from "./slack.ts";
+import { appendStream, postBlocks, postMarkdown, postMessage, setStatus, startStream, startThread, stopStream, type Thread } from "./slack.ts";
 
 /** The grill's folder on the runner: the agent server, its logs, the session's id. */
 const GRILL_DIR = `${HOME}/grill`;
@@ -50,6 +51,11 @@ function threadOf(grill: GrillRow): Thread {
 export async function post(grill: GrillRow, text: string): Promise<void> {
   if (grill.channel === null || grill.threadTs === null) return;
   await postMessage({ ...threadOf(grill), text });
+}
+
+/** Posts the Approve, Reject and Keep grilling buttons in the grill's thread, as a message of their own. */
+export async function offer(grill: GrillRow): Promise<void> {
+  await postBlocks(threadOf(grill), DECISION_TEXT, decisionBlocks(grill.id));
 }
 
 /** Each warm grill's connection, as this process last read it. Another process's start isn't in here. */
@@ -102,19 +108,20 @@ export async function deleteRunner(grill: GrillRow): Promise<void> {
 /**
  * Takes a message to the grill's session and streams the reply into the thread. The words are
  * Oscar's, or the factory's own, such as a step of the approve sequence. A runner that isn't up is
- * started first, or waited for when a start is under way. Never rejects: what goes wrong is said in
- * the thread. Call it in the grill's turn.
+ * started first, or waited for when a start is under way. When the session says in its reply that
+ * the grill is settled, the buttons follow it. Gives whether the turn ended as it should; never
+ * rejects: what goes wrong is said in the thread. Call it in the grill's turn.
  */
-export async function forward(grillId: string, text: string): Promise<void> {
+export async function forward(grillId: string, text: string): Promise<boolean> {
   const grill = getGrill(grillId);
-  if (!grill) return;
+  if (!grill) return false;
   const thread = threadOf(grill);
   busy.add(grill.id);
   try {
     void setStatus(thread, statusFor(null));
     let connection = await connected(grill);
     void setStatus(thread, statusFor(null));
-    const progress: Progress = { received: false, rounds: [] };
+    const progress: Progress = { received: false, rounds: [], settled: false };
     try {
       try {
         await relay(connection, thread, text, progress);
@@ -129,9 +136,13 @@ export async function forward(grillId: string, text: string): Promise<void> {
       // After the reply: each visual round the session wrote in this turn, as a link.
       await hostRounds(grill, progress.rounds, connection.token);
     }
+    // Not under the approve sequence: Oscar has decided, and its steps are the factory's.
+    if (progress.settled && getGrill(grill.id)?.state !== "approving") await offer(grill);
+    return true;
   } catch (err) {
     console.warn(`grill ${grill.ticketIdentifier}: ${(err as Error).message}`);
     await post(grill, `:warning: That didn't reach me: ${(err as Error).message}`).catch(() => {});
+    return false;
   } finally {
     busy.delete(grill.id);
     touchGrill(grill.id);
@@ -310,8 +321,8 @@ async function answering(connection: Connection): Promise<Health> {
   throw new Error(`the agent server didn't answer within ${SERVER_READY_SECONDS} s of starting (its log is ${GRILL_DIR}/server.log on the runner)`);
 }
 
-/** What a turn has given so far: whether anything came back, and the visual rounds the session reported. */
-type Progress = { received: boolean; rounds: number[] };
+/** What a turn has given so far: whether anything came back, the visual rounds the session reported, and whether it said the grill is settled. */
+type Progress = { received: boolean; rounds: number[]; settled: boolean };
 
 /**
  * Sends one message to the session and streams its reply into the thread, as grill-stream.ts
@@ -366,6 +377,7 @@ async function relay(connection: Connection, thread: Thread, text: string, progr
       // Slack drops a status after two minutes: a long quiet spell keeps it.
       else if (event.type === "alive") void (ts === null && setStatus(thread, status));
       else if (event.type === "round") progress.rounds.push(event.round);
+      else if (event.type === "settled") progress.settled = true;
       else if (!event.ok) throw new Error(event.error ?? "the turn failed");
       else ended = true;
     }

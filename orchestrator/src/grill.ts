@@ -7,6 +7,7 @@
 // A grill is not a run (docs/glossary.md): it has no task and no Inngest function, and its runner
 // outlives every message. The states a grill moves through, and the queue, are in
 // grill-lifecycle.ts.
+import { SETTLING } from "./grill-decision.ts";
 import { IDLE_MINUTES, inQueueOrder, type GrillState } from "./grill-lifecycle.ts";
 import { GRILLING } from "./grill-rounds.ts";
 
@@ -60,10 +61,11 @@ export const statusFor = (tool: string | null): string => (tool ? `is working ($
 
 /**
  * The skills a grill's runner gets (grill-runtime.ts uploads them), each named in the system prompt
- * below: the reference for the stack on the runner, and `grill-visual` with the `grilling` skill it
- * calls. Both grill skills are read-only copies (runner-files/README.md).
+ * below: the reference for the stack on the runner, `grill-visual` with the `grilling` skill it
+ * calls, and the approve sequence's `to-spec` and `to-tickets` (grill-decision.ts). All but the
+ * first are read-only copies (runner-files/README.md).
  */
-export const GRILL_SKILLS = ["factory-stack", "grill-visual", "grilling"];
+export const GRILL_SKILLS = ["factory-stack", "grill-visual", "grilling", "to-spec", "to-tickets"];
 
 export type GrillTicket = { identifier: string; title: string; url: string; description: string };
 
@@ -103,6 +105,8 @@ ${linearAccess}
 - **Stops.** The runner is stopped after ${IDLE_MINUTES} minutes with no message, and started again by the next one. The conversation and the files survive that; running processes don't.
 
 ${GRILLING}
+
+${SETTLING}
 
 ## The ticket
 

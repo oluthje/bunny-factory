@@ -21,6 +21,10 @@ describe("sessionEvents", () => {
     expect(sessionEvents("", '{"type":"round","round":2}\n{"type":"end","ok":true}\n').events).toEqual([{ type: "round", round: 2 }, { type: "end", ok: true }]);
   });
 
+  it("gives the session's word that the grill is settled", () => {
+    expect(sessionEvents("", '{"type":"settled"}\n{"type":"end","ok":true}\n').events).toEqual([{ type: "settled" }, { type: "end", ok: true }]);
+  });
+
   it("skips a round whose number isn't one a round can have", () => {
     const lines = ['{"type":"round"}', '{"type":"round","round":"../../etc/passwd"}', '{"type":"round","round":0}', '{"type":"round","round":1.5}', '{"type":"round","round":10000}'];
     expect(sessionEvents("", lines.join("\n") + "\n").events).toEqual([]);

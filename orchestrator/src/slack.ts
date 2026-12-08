@@ -49,6 +49,20 @@ export async function startThread(channel: string, markdown: string): Promise<Th
   return { channel: posted.channel, threadTs: posted.ts };
 }
 
+/**
+ * Posts a message of Slack's blocks in a thread, such as a grill's buttons, and gives its `ts`.
+ * `text` is what shows where blocks don't: a notification.
+ */
+export async function postBlocks({ channel, threadTs }: Thread, text: string, blocks: object[]): Promise<{ ts: string }> {
+  const { ts } = await slackApi<{ ts: string }>("chat.postMessage", { channel, thread_ts: threadTs, text, blocks, unfurl_links: false, unfurl_media: false });
+  return { ts };
+}
+
+/** Replaces one of the bot's own messages with `text` (Slack's mrkdwn), which takes its blocks off: a clicked button's. */
+export async function replaceMessage(channel: string, ts: string, text: string): Promise<void> {
+  await slackApi("chat.update", { channel, ts, text, blocks: [] });
+}
+
 /** A thread: the conversation's ID and the `ts` of its first message. */
 export type Thread = { channel: string; threadTs: string };
 

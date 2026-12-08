@@ -27,6 +27,19 @@ function dm(event: object = {}): string {
   });
 }
 
+/** An interactivity delivery, form-encoded as Slack sends it: Oscar clicking a button under a settled grill. */
+function click(payload: object = {}): string {
+  const whole = {
+    type: "block_actions",
+    user: { id: OSCAR },
+    channel: { id: "D1" },
+    message: { ts: "1800000000.000300" },
+    actions: [{ type: "button", block_id: "grill-decision", action_id: "approve", value: "grill-1" }],
+    ...payload,
+  };
+  return `payload=${encodeURIComponent(JSON.stringify(whole))}`;
+}
+
 describe("slackInbound", () => {
   it("gives Oscar's DM to the bot", () => {
     expect(slackInbound(request(dm()), opts)).toEqual({ kind: "dm", channel: "D1", ts: "1800000000.000100", threadTs: null, text: "hello" });
@@ -81,8 +94,33 @@ describe("slackInbound", () => {
     expect(slackInbound(request(dm({ type: "reaction_added" })), opts)).toEqual({ kind: "ignored", reason: "not a DM" });
   });
 
+  it("gives Oscar's click on a grill's button, with the grill and the message the buttons are in", () => {
+    expect(slackInbound(request(click()), opts)).toEqual({ kind: "grill button", grill: "grill-1", action: "approve", channel: "D1", messageTs: "1800000000.000300" });
+    for (const action of ["reject", "keep-grilling"]) {
+      const body = click({ actions: [{ type: "button", block_id: "grill-decision", action_id: action, value: "grill-1" }] });
+      expect(slackInbound(request(body), opts)).toMatchObject({ kind: "grill button", action });
+    }
+  });
+
+  it("ignores a click that is unsigned, retried, or another user's", () => {
+    expect(slackInbound(request(click(), { secret: "wrong" }), opts)).toEqual({ kind: "ignored", reason: "bad signature" });
+    expect(slackInbound(request(click(), { headers: { "x-slack-retry-num": "1" } }), opts)).toEqual({ kind: "ignored", reason: "retry" });
+    expect(slackInbound(request(click({ user: { id: "U0SOMEONE" } })), opts)).toEqual({ kind: "ignored", reason: "another user" });
+  });
+
+  it("ignores a click on anything but a grill's three buttons, and other interactions", () => {
+    const button = { type: "button", block_id: "grill-decision", action_id: "approve", value: "grill-1" };
+    expect(slackInbound(request(click({ actions: [{ ...button, action_id: "delete-everything" }] })), opts)).toEqual({ kind: "ignored", reason: "unknown button" });
+    expect(slackInbound(request(click({ actions: [{ ...button, block_id: "something-else" }] })), opts)).toEqual({ kind: "ignored", reason: "unknown button" });
+    expect(slackInbound(request(click({ actions: [{ ...button, value: "" }] })), opts)).toEqual({ kind: "ignored", reason: "unknown button" });
+    expect(slackInbound(request(click({ actions: [] })), opts)).toEqual({ kind: "ignored", reason: "unknown button" });
+    expect(slackInbound(request(click({ type: "view_submission" })), opts)).toEqual({ kind: "ignored", reason: "unreadable" });
+    expect(slackInbound(request(click({ channel: undefined })), opts)).toEqual({ kind: "ignored", reason: "unreadable" });
+  });
+
   it("ignores a signed body it can't read", () => {
     expect(slackInbound(request("payload=%7B%7D"), opts)).toEqual({ kind: "ignored", reason: "unreadable" });
+    expect(slackInbound(request("payload=%7Bnot-json"), opts)).toEqual({ kind: "ignored", reason: "unreadable" });
     expect(slackInbound(request(JSON.stringify({ type: "app_rate_limited" })), opts)).toEqual({ kind: "ignored", reason: "unreadable" });
   });
 });

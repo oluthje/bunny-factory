@@ -134,6 +134,14 @@ export async function closeTicket(ticketId: string): Promise<void> {
   await linear().updateIssue(ticketId, { stateId: done.id });
 }
 
+/** Moves the ticket to the team's first canceled state: it was turned down, and no work follows. */
+export async function cancelTicket(ticketId: string): Promise<void> {
+  const states = await linear().workflowStates({ filter: { team: { key: { eq: config.linearTeam } }, type: { eq: "canceled" } } });
+  const cancelled = [...states.nodes].sort((a, b) => a.position - b.position)[0];
+  if (!cancelled) throw new Error(`Linear team ${config.linearTeam} has no canceled state`);
+  await linear().updateIssue(ticketId, { stateId: cancelled.id });
+}
+
 /**
  * Moves the ticket to the team's review state (`config.reviewState`): its PRs wait on Oscar's
  * review, and nothing else stands before they merge.

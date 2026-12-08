@@ -12,7 +12,7 @@
 //        ▼                                           │
 //      active: starting ─▶ warm ◀─▶ stopped ─────────┘
 //        │        (the runner: stopped when idle, started by the next message)
-//        ├─ Approve ─▶ approving ─▶ done      the approve sequence ran; the runner is deleted
+//        ├─ Approve ─▶ approving ─▶ done      the approve sequence ran (grill-decision.ts); the runner is deleted
 //        ├─ Reject ──▶ rejected               the ticket is cancelled; the runner is deleted
 //        └─ the ticket is closed or unlabelled outside Slack ─▶ done
 //
@@ -66,6 +66,8 @@ export type GrillAction =
   | { do: "post"; text: string }
   /** Send the session a message and stream its reply into the thread, once the runner is up. */
   | { do: "forward"; text: string }
+  /** Post the Approve, Reject and Keep grilling buttons in the grill's thread. */
+  | { do: "offer" }
   /** Run the approve sequence in the session, and report `approve finished`. */
   | { do: "approve" }
   /** Cancel the candidate's ticket. */
@@ -123,7 +125,7 @@ export function grillStep(state: GrillState, event: GrillEvent): GrillStep {
 
   if (state === "approving") {
     if (event.kind === "approve finished") {
-      return event.ok ? { state: "done", actions: [{ do: "delete-runner" }, { do: "promote-next" }] } : { state: "warm", actions: [{ do: "post", text: APPROVE_FAILED }] };
+      return event.ok ? { state: "done", actions: [{ do: "delete-runner" }, { do: "promote-next" }] } : { state: "warm", actions: [{ do: "post", text: APPROVE_FAILED }, { do: "offer" }] };
     }
     if (event.kind === "message") return { state, actions: [{ do: "post", text: APPROVING }] };
     // Not `ticket closed` either: the approve sequence takes the grill label off itself.
