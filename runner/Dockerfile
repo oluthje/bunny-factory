@@ -1,6 +1,7 @@
 # Base snapshot for one-sandbox-per-ticket agents, running the lightweight bunny stack
 # natively (no Docker-in-Docker): Ruby, Node, postgres, redis, maildev and caddy, plus gh,
-# Claude Code, Chromium (with chromedriver and the Playwright MCP server), ffmpeg and PrinceXML.
+# Claude Code, Chromium (with chromedriver and the Playwright MCP server), ffmpeg, PrinceXML
+# and pdftotext.
 # Repos are cloned per sandbox by `bunny-stack setup`,
 # not baked in.
 FROM ubuntu:24.04
@@ -61,6 +62,11 @@ RUN curl -fsSL -o /tmp/prince.deb \
  && apt-get update && apt-get install -y --no-install-recommends \
       /tmp/prince.deb fontconfig fonts-dejavu fonts-freefont-ttf \
  && rm -rf /tmp/prince.deb /var/lib/apt/lists/*
+
+# pdftotext (poppler-utils), so a run can read the numbers in an invoice, quote or credit note PDF.
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils \
+ && rm -rf /var/lib/apt/lists/* \
+ && pdftotext -v
 
 # Caddy, in place of kong.
 RUN arch="$(dpkg --print-architecture)" \
