@@ -299,7 +299,7 @@ step "Sidebar → Install App → Reinstall to Workspace → Allow."
 step "Check the Bot User OAuth Token there still ends as the one in .env does (…${SLACK_BOT_TOKEN: -4})."
 note "If it changed, run this wizard again and paste the new one at stage 3."
 step "In Slack, open Bunny Factory under Apps and send it a message."
-say "It should answer within a few seconds that it can't hold a conversation yet."
+say "It should answer within a few seconds that it talks in a grill's thread."
 note "No answer? 'fly logs -a $APP' shows why a reply couldn't be sent."
 pause "Got the reply?"
 

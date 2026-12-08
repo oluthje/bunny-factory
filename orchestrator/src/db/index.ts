@@ -9,7 +9,8 @@ import { config } from "../config.ts";
 import type { Notification } from "../digest.ts";
 import type { FactoryState } from "../logic.ts";
 import type { PastRun } from "../transitions.ts";
-import { cursors, factoryState, notifications, runs } from "./schema.ts";
+import type { ColdStart, GrillState } from "../grill.ts";
+import { cursors, factoryState, grills, grillStarts, notifications, runs } from "./schema.ts";
 
 fs.mkdirSync(config.dataDir, { recursive: true });
 const sqlite = new Database(path.join(config.dataDir, "factory.db"));
@@ -209,4 +210,82 @@ export function unsentNotifications(): Notification[] {
 export function markNotificationsSent(ids: string[]): void {
   if (ids.length === 0) return;
   db.update(notifications).set({ sentAt: new Date().toISOString() }).where(inArray(notifications.id, ids)).run();
+}
+
+export type GrillRow = typeof grills.$inferSelect;
+export type GrillStartRow = typeof grillStarts.$inferSelect;
+
+/** A new grill, its runner not created yet (`stopped`, no sandbox). Returns its row. */
+export function recordGrill(args: { ticketId: string; ticketIdentifier: string; channel: string; threadTs: string }): GrillRow {
+  const now = new Date().toISOString();
+  const row: GrillRow = { id: randomUUID(), ...args, state: "stopped", sandboxId: null, lastActiveAt: now, createdAt: now, endedAt: null };
+  db.insert(grills).values(row).run();
+  return row;
+}
+
+export function getGrill(id: string): GrillRow | null {
+  return db.select().from(grills).where(eq(grills.id, id)).get() ?? null;
+}
+
+/** Every grill that hasn't ended, oldest first. */
+export function openGrills(): GrillRow[] {
+  return db.select().from(grills).where(ne(grills.state, "done")).orderBy(asc(grills.createdAt)).all();
+}
+
+/** The open grill held in this Slack thread, or null. */
+export function openGrillInThread(channel: string, threadTs: string): GrillRow | null {
+  return db.select().from(grills).where(and(eq(grills.channel, channel), eq(grills.threadTs, threadTs), ne(grills.state, "done"))).get() ?? null;
+}
+
+/** The open grill about this ticket, or null. */
+export function openGrillForTicket(ticketIdentifier: string): GrillRow | null {
+  return db.select().from(grills).where(and(eq(grills.ticketIdentifier, ticketIdentifier), ne(grills.state, "done"))).get() ?? null;
+}
+
+/**
+ * How many grills have a runner up, warm or starting: they count against the cap on runs in flight
+ * (grill.ts, `runSlots`).
+ */
+export function warmGrills(): number {
+  return db.select({ n: count() }).from(grills).where(inArray(grills.state, ["warm", "starting"])).get()?.n ?? 0;
+}
+
+export function updateGrill(id: string, set: Partial<Pick<GrillRow, "state" | "sandboxId" | "lastActiveAt" | "endedAt">>): void {
+  db.update(grills).set(set).where(eq(grills.id, id)).run();
+}
+
+/**
+ * Moves a grill from one state to another, and says whether it did: false when the grill wasn't in
+ * `from`, because the other process (the server, or a `fac grill`) moved it first.
+ */
+export function moveGrill(id: string, from: GrillState, to: GrillState): boolean {
+  return db.update(grills).set({ state: to }).where(and(eq(grills.id, id), eq(grills.state, from))).run().changes > 0;
+}
+
+/** Records that Oscar wrote, or a reply ended: the grill's idle time counts from now. */
+export function touchGrill(id: string): void {
+  db.update(grills).set({ lastActiveAt: new Date().toISOString() }).where(eq(grills.id, id)).run();
+}
+
+/** Records one start of a grill's runner. Returns the row's id. */
+export function recordGrillStart(args: { grillId: string; kind: GrillStartRow["kind"]; snapshot: string | null; startedAt: string; uptimeMs: number } & ColdStart): string {
+  const id = randomUUID();
+  db.insert(grillStarts).values({ id, ...args }).run();
+  return id;
+}
+
+/** The grill's latest start, or null when its runner never started. */
+export function lastGrillStart(grillId: string): GrillStartRow | null {
+  return db.select().from(grillStarts).where(eq(grillStarts.grillId, grillId)).orderBy(desc(grillStarts.startedAt)).limit(1).get() ?? null;
+}
+
+export function recordStackSeconds(startId: string, stackSeconds: number): void {
+  db.update(grillStarts).set({ stackSeconds }).where(eq(grillStarts.id, startId)).run();
+}
+
+/** The last `n` starts of any grill's runner, oldest first, each with its grill's ticket. */
+export function grillStartsRecent(n: number): (GrillStartRow & { ticketIdentifier: string })[] {
+  const rows = db.select().from(grillStarts).orderBy(desc(grillStarts.startedAt)).limit(n).all();
+  const tickets = new Map(db.select({ id: grills.id, ticketIdentifier: grills.ticketIdentifier }).from(grills).all().map((g) => [g.id, g.ticketIdentifier]));
+  return rows.reverse().map((r) => ({ ...r, ticketIdentifier: tickets.get(r.grillId) ?? "?" }));
 }

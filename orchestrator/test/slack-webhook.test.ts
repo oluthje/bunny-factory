@@ -1,5 +1,6 @@
-// The /webhooks/slack endpoint (src/slack-webhook.ts): Oscar's DM gets the help reply after the
-// ack, and anything else gets no reply. What a request means is covered in slack-inbound.test.ts.
+// The /webhooks/slack endpoint (src/slack-webhook.ts): after the ack, Oscar's DM outside a thread
+// gets the help reply, his message in a grill's thread goes to the grill, and anything else gets
+// nothing. What a request means is covered in slack-inbound.test.ts.
 import crypto from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +11,9 @@ process.env.SLACK_OSCAR_USER_ID = OSCAR;
 
 const postMessage = vi.fn(async (_message: { channel: string; text: string; threadTs?: string | null }) => ({ ts: "1.2" }));
 vi.mock("../src/slack.ts", () => ({ postMessage }));
+/** One grill is open, in the thread under 9.9. */
+const onGrillMessage = vi.fn(async (_message: object) => {});
+vi.mock("../src/grill-runtime.ts", () => ({ grillOf: (_channel: string, threadTs: string) => (threadTs === "9.9" ? "grill-1" : null), onGrillMessage }));
 
 const { HELP, receiveSlack, slackWebhookHandler } = await import("../src/slack-webhook.ts");
 
@@ -21,30 +25,39 @@ function delivery(event: object, { secret = SECRET, headers = {} as Record<strin
 }
 
 describe("receiveSlack", () => {
-  beforeEach(() => postMessage.mockClear());
+  beforeEach(() => {
+    postMessage.mockClear();
+    onGrillMessage.mockClear();
+  });
 
   it("acks Oscar's DM before replying, then replies with the help text", async () => {
     const answer = receiveSlack(delivery({}));
     expect(answer.status).toBe(200);
     expect(postMessage).not.toHaveBeenCalled();
     await answer.after();
-    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ channel: "D1", text: HELP, threadTs: null });
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ channel: "D1", text: HELP });
   });
 
-  it("replies in the thread the DM is in", async () => {
-    await receiveSlack(delivery({ thread_ts: "9.9" })).after();
-    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ channel: "D1", text: HELP, threadTs: "9.9" });
+  it("acks a message in a grill's thread, then hands it to the grill, with no help reply", async () => {
+    const answer = receiveSlack(delivery({ thread_ts: "9.9", text: "why is this a smell?" }));
+    expect(answer.status).toBe(200);
+    expect(onGrillMessage).not.toHaveBeenCalled();
+    await answer.after();
+    expect(onGrillMessage).toHaveBeenCalledExactlyOnceWith({ kind: "grill message", grill: "grill-1", channel: "D1", ts: "10.1", threadTs: "9.9", text: "why is this a smell?" });
+    expect(postMessage).not.toHaveBeenCalled();
   });
 
-  it("sends no reply to another user, a bad signature or a retry", async () => {
+  it("sends no reply to another user, a bad signature, a retry or a message in a thread no grill has", async () => {
     const answers = [
       receiveSlack(delivery({ user: "U0SOMEONE" })),
       receiveSlack(delivery({}, { secret: "wrong" })),
       receiveSlack(delivery({}, { headers: { "x-slack-retry-num": "1" } })),
+      receiveSlack(delivery({ thread_ts: "4.4" })),
     ];
     for (const answer of answers) await answer.after();
-    expect(answers.map((a) => a.status)).toEqual([200, 401, 200]);
+    expect(answers.map((a) => a.status)).toEqual([200, 401, 200, 200]);
     expect(postMessage).not.toHaveBeenCalled();
+    expect(onGrillMessage).not.toHaveBeenCalled();
   });
 
   it("answers Slack's check of the events URL with the challenge", () => {

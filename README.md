@@ -24,6 +24,9 @@ Each command runs `orchestrator/scripts/factory.ts` inside the machine over `fly
 | `fac start` | New runs start again. It checks Linear at once, so tickets labelled while the factory was stopped start then. |
 | `fac refactor [direction]` | Files a `refactor-scan` ticket now and prints its URL; the scan starts within seconds, once Linear's webhook arrives. The direction says where to look (`fac refactor billing in api`), in letters, digits and `. , / _ -`; without one the commit history's hotspots choose. The scan files 0 to 3 candidate tickets, each labelled `oscar-factory:candidate` and `oscar-factory:grill`. The same ticket is filed by the clock when `FACTORY_REFACTOR_SCAN_CRON` is set (or `FACTORY_DEEPEN_SCAN_CRON`, the clock's old name): `fly secrets set FACTORY_REFACTOR_SCAN_CRON='0 7 * * 1,4' -a oscar-bunny-factory` is Mondays and Thursdays at 07:00 California time (`FACTORY_TZ`). The clock holds back while 3 candidates wait undecided; `fac refactor` doesn't. See [orchestrator/tasks/README.md](orchestrator/tasks/README.md#refactor-scan). |
 | `fac deepen [direction]` | Files a `deepen-scan` ticket now, with a direction as `fac refactor` takes one. It has no clock any more: `refactor-scan` took it over. See [orchestrator/tasks/README.md](orchestrator/tasks/README.md#deepen-scan). |
+| `fac grill <ticket>` | Opens a grill about the ticket (`fac grill REC-123`): a thread in your Slack DM with the bot, and a runner with an agent on it, started at once. It prints how long the start took. Talk in the thread; the reply streams in. The runner is stopped after 10 minutes with no message, and the next message starts it again ("waking up…") in the same conversation. See [docs/services.md](docs/services.md#grills). |
+| `fac grill <ticket> --end` | Ends the ticket's grill and deletes its runner. |
+| `fac grill` | Lists the open grills with their runner's state, and the last 20 starts of a grill's runner with what each took: the cold-start numbers. |
 
 The state is a row in `factory.db`, so it survives deploys and restarts. `sweep-runs` keeps running while the factory is stopped. For logs, use `fly logs -a oscar-bunny-factory` and the Inngest dashboard.
 
@@ -44,3 +47,5 @@ A run deletes its inputs (`in/`, a bundle of every repo, about 350 MB) once it h
 ## The Slack bot
 
 Oscar DMs the Bunny Factory Slack app, and Slack's Events API calls `/webhooks/slack` on the orchestrator, which listens to him only. [orchestrator/scripts/slack-bot-setup.sh](orchestrator/scripts/slack-bot-setup.sh) walks through the setup: the signing secret and Oscar's member ID (in `.env` and as Fly secrets), the app's scopes, and the events and buttons URLs. Run it from the repo root, after a deploy that has the endpoint.
+
+The bot holds a conversation only in a grill's thread (`fac grill <ticket>`): a DM outside one gets a help reply. For a grill's agent to read and change its ticket in Linear, create a Daytona Secret holding a Linear API key, allowed for `api.linear.app`, and set its name as the Fly secret `GRILL_LINEAR_SECRET`; without it the agent has only the ticket's text.

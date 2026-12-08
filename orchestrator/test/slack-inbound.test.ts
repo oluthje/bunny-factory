@@ -7,7 +7,9 @@ import { slackInbound } from "../src/slack-inbound.ts";
 const SECRET = "test-signing-secret";
 const OSCAR = "U0OSCAR";
 const NOW = 1_800_000_000_000;
-const opts = { signingSecret: SECRET, oscar: OSCAR, now: NOW };
+/** One grill is open, in the thread under 1800000000.000100. */
+const grillOf = (channel: string, threadTs: string) => (channel === "D1" && threadTs === "1800000000.000100" ? "grill-1" : null);
+const opts = { signingSecret: SECRET, oscar: OSCAR, now: NOW, grillOf };
 
 /** A request as Slack sends it: the body, signed with the app's signing secret at `at`. */
 function request(body: string, { secret = SECRET, at = NOW, headers = {} as Record<string, string> } = {}) {
@@ -30,8 +32,19 @@ describe("slackInbound", () => {
     expect(slackInbound(request(dm()), opts)).toEqual({ kind: "dm", channel: "D1", ts: "1800000000.000100", threadTs: null, text: "hello" });
   });
 
-  it("says which thread a DM is in", () => {
-    expect(slackInbound(request(dm({ ts: "1800000000.000200", thread_ts: "1800000000.000100" })), opts)).toMatchObject({ kind: "dm", threadTs: "1800000000.000100" });
+  it("gives a message in a grill's thread, with the grill it's for", () => {
+    expect(slackInbound(request(dm({ ts: "1800000000.000200", thread_ts: "1800000000.000100" })), opts)).toEqual({
+      kind: "grill message",
+      grill: "grill-1",
+      channel: "D1",
+      ts: "1800000000.000200",
+      threadTs: "1800000000.000100",
+      text: "hello",
+    });
+  });
+
+  it("ignores a message in a thread no open grill has", () => {
+    expect(slackInbound(request(dm({ ts: "1800000000.000900", thread_ts: "1800000000.000800" })), opts)).toEqual({ kind: "ignored", reason: "unknown thread" });
   });
 
   it("answers Slack's check of the events URL with its challenge", () => {
