@@ -6,9 +6,12 @@
 // A change to a sub-ticket also goes to any task watching its parent (`Task.watch`), and so does a
 // change to a ticket related to a sub-ticket (its priority, its state): the handler asks Linear for
 // the parents' labels itself, so a change no task watches sends no event beyond LINEAR_CHANGED.
+// A change to a ticket labelled `oscar-factory:grill`, or to one with an open grill, also syncs the
+// grill queue (grill-queue.ts): that's how a ticket closed or unlabelled outside Slack ends its grill.
 import type http from "node:http";
 import { LinearWebhookClient } from "@linear/sdk/webhooks";
 import { config } from "./config.ts";
+import { onLinearChange } from "./grill-queue.ts";
 import { inngest, LINEAR_CHANGED, SUB_TICKET_CHANGED } from "./inngest.ts";
 import { familyParents, ticketParent } from "./linear.ts";
 import { TASKS, type TaskName } from "./tasks.ts";
@@ -30,6 +33,8 @@ export function linearWebhookHandler(): ((req: http.IncomingMessage, res: http.S
   for (const type of WATCHED) {
     handler.on(type, async (payload) => {
       await inngest.send({ name: LINEAR_CHANGED, data: { source: "webhook", type: payload.type, action: payload.action } });
+      // A ticket that gained or lost `oscar-factory:grill`, or was closed under its grill.
+      onLinearChange(payload);
       // A watcher that can't be told never fails the delivery: LINEAR_CHANGED went out, and a retry
       // would only send it again. The family's next change tells it.
       await tellWatchers(changedTicket(payload)).catch((err) => console.warn(`Couldn't tell the watchers of a ${payload.type} change: ${(err as Error).message}`));

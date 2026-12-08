@@ -1,6 +1,6 @@
 import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { NotificationKind } from "../digest.ts";
-import type { GrillState } from "../grill.ts";
+import type { GrillState } from "../grill-lifecycle.ts";
 
 /** One row per run, kept forever. Artifacts live in `<dataDir>/runs/<id>/`. */
 export const runs = sqliteTable("runs", {
@@ -76,21 +76,27 @@ export const notifications = sqliteTable("notifications", {
 });
 
 /**
- * One row per grill (src/grill.ts): the ticket it's about, the Slack thread it's held in, and where
- * its runner is. Kept forever; a `done` grill's runner is deleted.
+ * One row per grill: the ticket it's about, where it is in its lifecycle (src/grill-lifecycle.ts),
+ * the Slack thread it's held in and its runner. Kept forever; an ended grill's runner is deleted.
  */
 export const grills = sqliteTable("grills", {
   id: text("id").primaryKey(),
   ticketId: text("ticket_id").notNull(),
   ticketIdentifier: text("ticket_identifier").notNull(),
+  /** The ticket's title when the grill was queued, for the digest. */
+  ticketTitle: text("ticket_title").notNull().default(""),
   state: text("state").$type<GrillState>().notNull(),
-  /** The DM channel and the thread's first message: together they name the thread. */
-  channel: text("channel").notNull(),
-  threadTs: text("thread_ts").notNull(),
+  /** Its place in the queue, oldest first: when its ticket was filed, or when the grill was last skipped. */
+  queuedAt: text("queued_at").notNull(),
+  /** The DM channel and the thread's first message: together they name the thread. Null until the grill is first promoted. */
+  channel: text("channel"),
+  threadTs: text("thread_ts"),
   /** The runner's Daytona sandbox; null until the first start creates it. */
   sandboxId: text("sandbox_id"),
   /** Oscar's last message or the end of the last reply, whichever is later: idle time counts from it. */
   lastActiveAt: text("last_active_at").notNull(),
+  /** When the digest last reminded Oscar of the grill's silence; null when it never has. */
+  remindedAt: text("reminded_at"),
   createdAt: text("created_at").notNull(),
   endedAt: text("ended_at"),
 });

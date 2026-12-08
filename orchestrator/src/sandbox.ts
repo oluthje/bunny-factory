@@ -56,11 +56,11 @@ export async function getSandbox(id: string): Promise<Sandbox> {
   return daytona().get(id);
 }
 
-/** Every factory sandbox, with the run it was made for. Includes another orchestrator's, if one shares the account. */
-export async function listFactorySandboxes(): Promise<{ id: string; name: string; runId: string | undefined }[]> {
-  const found: { id: string; name: string; runId: string | undefined }[] = [];
+/** Every factory sandbox, with the run or the grill it was made for. Includes another orchestrator's, if one shares the account. */
+export async function listFactorySandboxes(): Promise<{ id: string; name: string; runId: string | undefined; grillId: string | undefined }[]> {
+  const found: { id: string; name: string; runId: string | undefined; grillId: string | undefined }[] = [];
   for await (const sb of daytona().list({ labels: { purpose: "factory", owner: "oscar" } })) {
-    found.push({ id: sb.id, name: sb.name, runId: sb.labels?.run });
+    found.push({ id: sb.id, name: sb.name, runId: sb.labels?.run, grillId: sb.labels?.grill });
   }
   return found;
 }

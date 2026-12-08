@@ -1,46 +1,13 @@
-// The grill runtime's decisions (src/grill.ts): what Oscar's message needs before it can reach the
-// session, which runners to stop, what a cold start took, and what the session is told.
+// The grill runtime's decisions (src/grill.ts): what a cold start took, how many runs a warm grill
+// leaves room for, and what the session and Oscar are told.
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SKILLS_DIR } from "../src/prompt.ts";
-import { coldStart, GRILL_SKILLS, grillSystemPrompt, idleGrills, messagePlan, openingMessage, renderGrills, runSlots, statusFor, WAKING } from "../src/grill.ts";
+import { coldStart, GRILL_SKILLS, grillSystemPrompt, openingMessage, renderGrills, runSlots, statusFor } from "../src/grill.ts";
 
 const AT = Date.parse("2026-12-08T12:00:00Z");
 const minutesAgo = (n: number) => new Date(AT - n * 60_000).toISOString();
-
-describe("messagePlan", () => {
-  it("forwards a message straight to a warm grill's session", () => {
-    expect(messagePlan("warm")).toEqual({ first: null, then: "forward" });
-  });
-
-  it("says it's waking up, then starts the runner, for a grill whose runner is stopped", () => {
-    expect(messagePlan("stopped")).toEqual({ first: WAKING, then: "wake" });
-    expect(WAKING).toContain("waking up");
-  });
-
-  it("says it's waking up, then waits, for a grill whose runner is already starting", () => {
-    expect(messagePlan("starting")).toEqual({ first: WAKING, then: "wait" });
-  });
-});
-
-describe("idleGrills", () => {
-  const grill = (id: string, state: "warm" | "stopped" | "starting" | "done", lastActiveAt: string) => ({ id, state, lastActiveAt });
-
-  it("picks the warm grills with no message for 10 minutes", () => {
-    const grills = [grill("a", "warm", minutesAgo(10)), grill("b", "warm", minutesAgo(9.9)), grill("c", "warm", minutesAgo(45))];
-    expect(idleGrills(grills, new Date(AT), new Set()).map((g) => g.id)).toEqual(["a", "c"]);
-  });
-
-  it("leaves a grill whose runner isn't warm", () => {
-    const grills = [grill("a", "stopped", minutesAgo(60)), grill("b", "starting", minutesAgo(60)), grill("c", "done", minutesAgo(60))];
-    expect(idleGrills(grills, new Date(AT), new Set())).toEqual([]);
-  });
-
-  it("leaves a grill whose session is still writing a reply, however long ago the message came", () => {
-    expect(idleGrills([grill("a", "warm", minutesAgo(30))], new Date(AT), new Set(["a"]))).toEqual([]);
-  });
-});
 
 describe("coldStart", () => {
   it("gives the seconds from the start of the runner to the server being ready, by phase", () => {
@@ -120,20 +87,37 @@ describe("grillSystemPrompt", () => {
 });
 
 describe("openingMessage", () => {
-  it("opens the thread with the ticket, linked", () => {
-    expect(openingMessage({ identifier: "REC-42", title: "Split the invoice builder", url: "https://linear.app/bunnyinc/issue/REC-42" })).toContain(
-      "<https://linear.app/bunnyinc/issue/REC-42|REC-42> Split the invoice builder",
-    );
+  const ticket = { identifier: "REC-42", title: "Split the invoice builder", url: "https://linear.app/bunnyinc/issue/REC-42", description: "## Smell\n\nThe builder does three jobs.\n" };
+
+  it("opens the thread with the ticket, linked, and then its report card", () => {
+    const message = openingMessage(ticket);
+    expect(message.startsWith("**Grill:** [REC-42](https://linear.app/bunnyinc/issue/REC-42) Split the invoice builder\n\n## Smell\n\nThe builder does three jobs.\n\n")).toBe(true);
+    expect(message.split("\n\n").at(-1)).toContain("Reply in this thread");
+  });
+
+  it("cuts a report card longer than Slack takes in one message, and says where the rest is", () => {
+    const message = openingMessage({ ...ticket, description: "x".repeat(30_000) });
+    expect(message.length).toBeLessThan(12_000);
+    expect(message).toContain("The rest is on the ticket");
+  });
+
+  it("opens with the ticket alone when it has no description", () => {
+    expect(openingMessage({ ...ticket, description: "" })).not.toContain("\n\n\n");
   });
 });
 
 describe("renderGrills", () => {
   const start = { kind: "create" as const, startedAt: "2026-12-08T11:00:00.000Z", snapshot: "bunny-warm-1", runnerSeconds: 8.4, setUpSeconds: 21.6, serverSeconds: 3.6, readySeconds: 33.6 };
 
-  it("lists the open grills with their runner's state, and each start with what it took", () => {
+  it("lists the open grills, the active one first and then the queue, and each start with what it took", () => {
     expect(
       renderGrills({
-        grills: [{ ticketIdentifier: "REC-42", state: "warm", lastActiveAt: minutesAgo(4) }],
+        grills: [
+          { ticketIdentifier: "REC-44", state: "queued", queuedAt: minutesAgo(10), lastActiveAt: minutesAgo(10) },
+          { ticketIdentifier: "REC-43", state: "queued", queuedAt: minutesAgo(50), lastActiveAt: minutesAgo(50) },
+          { ticketIdentifier: "REC-42", state: "warm", queuedAt: minutesAgo(90), lastActiveAt: minutesAgo(4) },
+          { ticketIdentifier: "REC-41", state: "rejected", queuedAt: minutesAgo(900), lastActiveAt: minutesAgo(400) },
+        ],
         starts: [
           { ...start, ticketIdentifier: "REC-42", stackSeconds: 181.6 },
           { ...start, ticketIdentifier: "REC-42", kind: "start", startedAt: "2026-12-08T11:40:00.000Z", runnerSeconds: 5, setUpSeconds: 0, serverSeconds: 2, readySeconds: 7, stackSeconds: null },
@@ -144,6 +128,8 @@ describe("renderGrills", () => {
       [
         "Grills",
         "  REC-42  warm  last message 4m ago",
+        "  REC-43  queued",
+        "  REC-44  queued",
         "",
         "Starts of a grill's runner (seconds from the start)",
         "  2026-12-08 11:00  REC-42  create  server ready 33.6 (runner 8.4, set-up 21.6, server 3.6)  stack ready 181.6  bunny-warm-1",

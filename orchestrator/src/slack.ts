@@ -40,6 +40,15 @@ export async function postMarkdown({ channel, threadTs }: Thread, markdown: stri
   await slackApi("chat.postMessage", { channel, thread_ts: threadTs, markdown_text: markdown, unfurl_links: false, unfurl_media: false });
 }
 
+/**
+ * Posts a message written in standard markdown outside any thread, and gives the thread it starts.
+ * `channel` is as in `postMessage`: a user ID opens that user's DM with the bot.
+ */
+export async function startThread(channel: string, markdown: string): Promise<Thread> {
+  const posted = await slackApi<{ ts: string; channel: string }>("chat.postMessage", { channel, markdown_text: markdown, unfurl_links: false, unfurl_media: false });
+  return { channel: posted.channel, threadTs: posted.ts };
+}
+
 /** A thread: the conversation's ID and the `ts` of its first message. */
 export type Thread = { channel: string; threadTs: string };
 

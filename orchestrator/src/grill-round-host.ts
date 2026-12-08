@@ -33,6 +33,8 @@ const secrets = (more: readonly string[]): string[] =>
  * Never rejects: a round that can't be hosted is said in the thread, without any credential.
  */
 export async function hostRounds(grill: GrillRow, rounds: readonly number[], previewToken: string): Promise<void> {
+  // Only a grill that was never promoted has no thread, and that one has no session to report a round.
+  if (grill.channel === null || grill.threadTs === null) return;
   const thread = { channel: grill.channel, threadTs: grill.threadTs };
   const kept = secrets([previewToken]);
   for (const round of [...new Set(rounds)]) {

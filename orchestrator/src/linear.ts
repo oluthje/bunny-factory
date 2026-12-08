@@ -389,10 +389,10 @@ export async function postComment(ticketId: string, body: string, parentId?: str
 /** A ticket with what it says, for a prompt. */
 export type DescribedTicket = { id: string; identifier: string; title: string; url: string; description: string };
 
-/** The team's open tickets with the label, whatever their assignee, newest first. Up to `first`, at most 250. */
-export async function openTicketsWithLabel(label: string, first: number): Promise<DescribedTicket[]> {
+/** The team's open tickets with the label, whatever their assignee, newest first, each with when it was filed. Up to `first`, at most 250. */
+export async function openTicketsWithLabel(label: string, first: number): Promise<(DescribedTicket & { createdAt: string })[]> {
   const data = await linear().client.request<
-    { issues: { nodes: DescribedTicket[] } },
+    { issues: { nodes: (DescribedTicket & { createdAt: string })[] } },
     { team: string; label: string; first: number }
   >(
     `query($team: String!, $label: String!, $first: Int!) {
@@ -400,7 +400,7 @@ export async function openTicketsWithLabel(label: string, first: number): Promis
         team: { key: { eq: $team } },
         labels: { some: { name: { eq: $label } } },
         state: { type: { nin: ["completed", "canceled"] } }
-      }) { nodes { id identifier title url description } }
+      }) { nodes { id identifier title url description createdAt } }
     }`,
     { team: config.linearTeam, label, first: Math.min(first, 250) },
   );
