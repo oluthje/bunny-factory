@@ -1,4 +1,4 @@
-// The /webhooks/slack endpoint (src/slack-webhook.ts): after the ack, Oscar's DM outside a thread
+// The /webhooks/slack endpoint (src/slack-webhook.ts): after the ack, Oscar's DM that is no grill's
 // gets the help reply, his message in a grill's thread goes to the grill, and anything else gets
 // nothing. What a request means is covered in slack-inbound.test.ts.
 import crypto from "node:crypto";
@@ -37,7 +37,7 @@ describe("receiveSlack", () => {
     expect(answer.status).toBe(200);
     expect(postMessage).not.toHaveBeenCalled();
     await answer.after();
-    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ channel: "D1", text: HELP });
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ channel: "D1", text: HELP, threadTs: null });
   });
 
   it("acks a message in a grill's thread, then hands it to the grill, with no help reply", async () => {
@@ -61,15 +61,22 @@ describe("receiveSlack", () => {
     expect(onGrillButton).toHaveBeenCalledExactlyOnceWith({ kind: "grill button", grill: "grill-1", action: "reject", channel: "D1", messageTs: "10.2" });
   });
 
-  it("sends no reply to another user, a bad signature, a retry or a message in a thread no grill has", async () => {
+  it("answers a message in a thread no grill has with the help reply, in that thread", async () => {
+    const answer = receiveSlack(delivery({ thread_ts: "4.4" }));
+    expect(answer.status).toBe(200);
+    await answer.after();
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ channel: "D1", text: HELP, threadTs: "4.4" });
+    expect(onGrillMessage).not.toHaveBeenCalled();
+  });
+
+  it("sends no reply to another user, a bad signature or a retry", async () => {
     const answers = [
       receiveSlack(delivery({ user: "U0SOMEONE" })),
       receiveSlack(delivery({}, { secret: "wrong" })),
       receiveSlack(delivery({}, { headers: { "x-slack-retry-num": "1" } })),
-      receiveSlack(delivery({ thread_ts: "4.4" })),
     ];
     for (const answer of answers) await answer.after();
-    expect(answers.map((a) => a.status)).toEqual([200, 401, 200, 200]);
+    expect(answers.map((a) => a.status)).toEqual([200, 401, 200]);
     expect(postMessage).not.toHaveBeenCalled();
     expect(onGrillMessage).not.toHaveBeenCalled();
   });
