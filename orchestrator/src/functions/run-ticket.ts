@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { config } from "../config.ts";
-import { closeIfOpen, getFactoryState, runStatus, updateRun } from "../db/index.ts";
+import { closeIfOpen, getFactoryState, recordRunNotification, runStatus, updateRun } from "../db/index.ts";
 import { bulkBranch, placeRun } from "../bulk.ts";
 import { deleteRunInputs } from "../disk.ts";
 import { bundleForRun, importAndPush } from "../git.ts";
@@ -114,7 +114,7 @@ export const runTicket = inngest.createFunction(
       await step.run("mark-stopped", async () => {
         // `fac stop --now` already requeued it: its labels stay as they are.
         if (runStatus(runId) === "cancelled") return;
-        closeIfOpen(runId, "failed");
+        if (closeIfOpen(runId, "failed")) recordRunNotification(runId, "held", "The run failed before it could report its end.");
         await applyLabels(ticket.id, finished(task, { status: "failed", next: "human" }));
       });
     },

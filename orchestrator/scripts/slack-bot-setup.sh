@@ -225,7 +225,7 @@ write_env SLACK_SIGNING_SECRET "$SLACK_SIGNING_SECRET"
 
 # ── 2 ────────────────────────────────────────────────────────────────────
 stage "Slack: your member ID"
-say "The bot listens to one user, and ignores everyone else."
+say "The bot listens to one user, and ignores everyone else. The hourly digest is sent to the same user."
 step "In Slack: click your picture (bottom left) → Profile → ⋮ → Copy member ID."
 note "It starts with U, such as U012ABCDEF."
 while true; do

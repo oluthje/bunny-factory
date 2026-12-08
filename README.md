@@ -4,6 +4,8 @@ A software factory for Bunny: agents that turn tickets, PRs and schedules into m
 
 The orchestrator runs on Fly.io as the app `oscar-bunny-factory`: one always-on machine, with a 40 GB volume at `/data` holding `factory.db`, the git mirrors and the run folders. The laptop never starts runs: only a machine with the secret `FACTORY_POLL=on` does, and only Fly has it. Linear's webhook calls the Fly machine at `/webhooks/linear`, signed with `LINEAR_WEBHOOK_SECRET`. Local work means tests (`cd orchestrator && npm test`).
 
+Everything waiting on Oscar reaches him as the digest: one Slack DM on the hour, weekdays 08:00–18:00 Copenhagen time, and none for an hour with nothing new. It needs the Fly secrets `SLACK_BOT_TOKEN` (the Bunny Factory app's bot token) and `SLACK_OSCAR_USER_ID` (Oscar's Slack member ID, the same one [the Slack bot](#the-slack-bot) listens to); with either unset, the notifications wait unsent.
+
 ## The `fac` CLI
 
 `bin/fac` drives the factory on Fly. Put it on your PATH once:

@@ -7,6 +7,7 @@ import { serve } from "inngest/node";
 import { assertCheckoutCurrent } from "./checkout.ts";
 import { config } from "./config.ts";
 import { clocks } from "./functions/clock.ts";
+import { digestClock } from "./functions/digest.ts";
 import { pickUpBackstop, pickUpTickets } from "./functions/pick-up-tickets.ts";
 import { runCancelled } from "./functions/run-cancelled.ts";
 import { runTicket } from "./functions/run-ticket.ts";
@@ -18,7 +19,7 @@ import { startSweeps } from "./sweeps/index.ts";
 
 await assertCheckoutCurrent();
 
-const functions = serve({ client: inngest, functions: [pickUpTickets, pickUpBackstop, runTicket, runCancelled, watchSubTickets, ...clocks] });
+const functions = serve({ client: inngest, functions: [pickUpTickets, pickUpBackstop, runTicket, runCancelled, watchSubTickets, digestClock, ...clocks] });
 
 const linearWebhook = linearWebhookHandler();
 const slackWebhook = slackWebhookHandler();

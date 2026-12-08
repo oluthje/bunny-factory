@@ -1,16 +1,16 @@
 // Every 5 minutes, on a timer in the orchestrator (sweeps/index.ts) rather than an Inngest cron,
 // which would cost executions: each bulk branch's PR into main (src/bulk.ts). It opens a draft once
 // a sub-ticket has merged into the branch, marks it ready and hands the parent to Oscar, in Linear's
-// In Review, once every sub-ticket is closed, and when Oscar merges it, deletes the branch and
-// closes the parent. A PR
-// closed without merging abandons the batch: the branch goes, and the parent waits on Oscar. A
-// branch nothing merged into goes once every sub-ticket is closed.
+// In Review, once every sub-ticket is closed (with a "refactor ready" notification for the digest,
+// src/digest.ts), and when Oscar merges it, deletes the branch and closes the parent. A PR closed
+// without merging abandons the batch: the branch goes, and the parent waits on Oscar. A branch
+// nothing merged into goes once every sub-ticket is closed.
 // Its neighbours: functions/run-ticket.ts places sub-tickets' runs on the branch, and the merge
 // task merges into it. Only the machine that starts runs, while the factory is running, sweeps.
 // Every GitHub action is safe to repeat: a sweep cut off halfway is finished by the next.
 import { batchStep, bulkParentOf, BULK_PREFIX } from "../bulk.ts";
 import { config } from "../config.ts";
-import { getFactoryState } from "../db/index.ts";
+import { getFactoryState, recordNotification } from "../db/index.ts";
 import { aheadBy, branchesWithPrefix, branchSha, deleteBranch, latestPr, markReady, openOrFindPr } from "../github.ts";
 import { HUMAN_NEEDED_LABEL } from "../labels.ts";
 import { applyLabels, closeTicket, comment, moveToReview, openSubTickets, ticketByIdentifier } from "../linear.ts";
@@ -63,6 +63,7 @@ async function sweepBatch(identifier: string, repos: BulkRepo[]): Promise<string
       notes.push(`Opened ${prRef(url)}, a draft of the batch so far into \`${config.baseBranch}\`.`);
     } else if (r.next === "mark-ready") {
       await markReady(r.pr!.url);
+      recordNotification({ kind: "refactor-ready", ticket: parent.identifier, task: null, prUrls: [r.pr!.url], reason: parent.title });
       notes.push(`Every sub-ticket is closed: ${prRef(r.pr!.url)} is ready for review.`);
     } else if (r.next === "close-out" || r.next === "abandon" || r.next === "delete-empty") {
       await deleteBranch(r.repo, r.branch);
