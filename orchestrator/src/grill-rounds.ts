@@ -5,9 +5,9 @@
 // the session reports one (grill-session.ts, the `round` event), keeps it on the data volume,
 // posts the link in the grill's thread (slack.ts) and serves it at /grill/… (server.ts).
 //
-// A round is one pass of the `grilling` skill over the open questions. One with a visual question
-// is a questionnaire, an HTML page the `grill-visual` skill has the session write; a text-only
-// round is asked in the thread and never comes through here.
+// A round is one pass of the `grilling` skill over the open questions. Every round is a
+// questionnaire, an HTML page the `grill-visual` skill has the session write, text-only ones
+// included: GRILLING overrides the skill's rule that asks those in chat.
 import { escape } from "./digest.ts";
 import { HOME } from "./runner-paths.ts";
 
@@ -125,11 +125,13 @@ export const GRILLING = `## Grilling
 
 This conversation is a grill of the ticket below: you interview Oscar about it, round by round, until every decision in it is settled. Start with his first message, unless that asks for something else. Between rounds he may ask anything; answer, then go back to the round that's open.
 
-Grill with the \`grill-visual\` skill: read \`~/.claude/skills/grill-visual/SKILL.md\` and follow it, with \`REPOS.md\` and \`template.html\` beside it. You read it by path because the Skill tool won't load a skill marked \`disable-model-invocation\`. Its first line calls \`grilling\`: do that with the Skill tool. Its sub-agent for grounding a round in the repo works here as it's written. A round with no visual question is asked in this thread, as \`grilling\` formats it.
+Grill with the \`grill-visual\` skill: read \`~/.claude/skills/grill-visual/SKILL.md\` and follow it, with \`REPOS.md\` and \`template.html\` beside it. You read it by path because the Skill tool won't load a skill marked \`disable-model-invocation\`. Its first line calls \`grilling\`: do that with the Skill tool. Its sub-agent for grounding a round in the repo works here as it's written.
+
+Every round is a questionnaire, unlike what the skill says for a round with no visual question: Oscar answers on the page, never in the thread. Make every question you can visual: for a refactor or any change to how code is structured, show the modules, their callers and the seams before and after each option as diagrams. A question that is truly text gets its section in the questionnaire like any other. Only a reply to something Oscar asked between rounds stays in the thread.
 
 The skill was written for Oscar's laptop. On this runner:
 
-- **Where a round goes.** Write each visual round's questionnaire to \`~/grill/rounds/round-<n>.html\`, not under \`~/development/_tmp_ignore\`. \`<n>\` counts the visual rounds from 1. To change a round Oscar hasn't answered, rewrite its file.
+- **Where a round goes.** Write each round's questionnaire to \`~/grill/rounds/round-<n>.html\`, not under \`~/development/_tmp_ignore\`. \`<n>\` counts the rounds from 1. To change a round Oscar hasn't answered, rewrite its file.
 - **Handing it over.** Don't run \`open\`, and don't post the file's path or the index of its questions. When your turn ends the runner reports the file, the factory hosts it, and the bot posts its link in the thread with the index, which is read from each question's \`data-q\` and \`data-title\`: keep both on every \`section.q\`, as the template has them. End your reply with one line saying round <n> is ready, then wait.
 - **Fonts and images.** Oscar opens the page from the factory's server, in his own browser, where no file of this runner exists. So never load anything by \`file://\` path, by relative path or from \`localhost\`: put each font in its \`@font-face\` as a base64 data URI (\`src: url(data:font/woff;base64,…)\`, from \`base64 -w0 <file>\`), and each image as a data URI too. The page must be whole in its one file. The template's Mermaid loader is fine: it loads from a public CDN.
 - **Repos.** \`REPOS.md\`'s paths are relative to \`~/bunny\` here, not \`~/development\`. Its \`@font-face\` block shows which fonts to declare; the files are in \`~/bunny/app/public/fonts\`, and you inline them as above.
