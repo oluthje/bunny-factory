@@ -23,7 +23,7 @@
 // step (saves the state, does the actions) and keeps the queue in step with Linear;
 // grill-runtime.ts is the runner and the session on it; grill.ts has what the session and Oscar
 // are told.
-import { escape, ticketLink } from "./digest.ts";
+import { escape, ticketLink, type GrillQueueLine } from "./digest.ts";
 import { GRILL_LABEL } from "./labels.ts";
 import { span } from "./logic.ts";
 
@@ -271,11 +271,11 @@ export function inQueueOrder<G extends { state: GrillState; queuedAt: string }>(
   return [...open.filter((g) => holdsThePlace(g.state)), ...open.filter((g) => g.state === "queued").sort(byQueuedAt)];
 }
 
-/** The grill queue for the digest, one line per open grill in Slack's mrkdwn: the active one first, then the queue. */
-export function grillQueueLines(grills: readonly { ticketIdentifier: string; ticketTitle: string; state: GrillState; queuedAt: string; lastActiveAt: string }[], now: Date): string[] {
+/** The grill queue for the digest, one line per open grill in Slack's mrkdwn, with its ticket: the active one first, then the queue. */
+export function grillQueueLines(grills: readonly { ticketIdentifier: string; ticketTitle: string; state: GrillState; queuedAt: string; lastActiveAt: string }[], now: Date): GrillQueueLine[] {
   return inQueueOrder(grills).map((g) => {
     const where =
       g.state === "queued" ? "queued" : g.state === "approving" ? "writing the spec and tickets" : `in its thread, last message ${span(now.getTime() - Date.parse(g.lastActiveAt))} ago`;
-    return `${[ticketLink(g.ticketIdentifier), escape(g.ticketTitle)].filter(Boolean).join(" ")} — ${where}`;
+    return { ticket: g.ticketIdentifier, line: `${[ticketLink(g.ticketIdentifier), escape(g.ticketTitle)].filter(Boolean).join(" ")} — ${where}` };
   });
 }

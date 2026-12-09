@@ -17,6 +17,9 @@ const row = (over: Partial<Notification> = {}): Notification => ({
   ...over,
 });
 
+/** The grill queue's lines for these tickets, in order. */
+const queue = (...tickets: string[]) => tickets.map((ticket) => ({ ticket, line: `${ticket} is in the queue` }));
+
 const lineWith = (text: string, needle: string) => text.split("\n").find((l) => l.includes(needle)) ?? "";
 
 describe("buildDigest", () => {
@@ -56,7 +59,35 @@ describe("buildDigest", () => {
 
   it("sends nothing in an hour with no notifications", () => {
     expect(buildDigest({ now: tuesday10, notifications: [] })).toBeNull();
-    expect(buildDigest({ now: tuesday10, notifications: [], grillQueue: ["REC-50 is next"] })).toBeNull();
+    expect(buildDigest({ now: tuesday10, notifications: [], grillQueue: [], grillQueueShown: ["REC-50"] })).toBeNull();
+  });
+
+  it("shows the grill queue on its own once, when no digest has shown it yet", () => {
+    const digest = buildDigest({ now: tuesday10, notifications: [], grillQueue: queue("REC-50", "REC-51") })!;
+    expect(digest.text.split("\n")).toEqual(["*The grill queue changed*", "", "*Grill queue and reminders*", "• REC-50 is in the queue", "• REC-51 is in the queue"]);
+    expect(digest.sent).toEqual([]);
+    expect(digest.grillQueue).toEqual(["REC-50", "REC-51"]);
+  });
+
+  it("sends nothing for a grill queue the last digest showed, however long it stays", () => {
+    expect(buildDigest({ now: tuesday10, notifications: [], grillQueue: queue("REC-50", "REC-51"), grillQueueShown: ["REC-50", "REC-51"] })).toBeNull();
+  });
+
+  it("shows the grill queue on its own again when a grill joined it, left it or changed place", () => {
+    const shown = ["REC-50", "REC-51"];
+    for (const now of [["REC-50", "REC-51", "REC-52"], ["REC-51"], ["REC-51", "REC-50"]]) {
+      expect(buildDigest({ now: tuesday10, notifications: [], grillQueue: queue(...now), grillQueueShown: shown })?.grillQueue, now.join()).toEqual(now);
+    }
+  });
+
+  it("holds a changed grill queue for the next digest in hours", () => {
+    expect(buildDigest({ now: new Date("2026-12-12T09:00:00.000Z"), notifications: [], grillQueue: queue("REC-50") })).toBeNull();
+    expect(buildDigest({ now: new Date("2026-12-08T19:00:00.000Z"), notifications: [], grillQueue: queue("REC-50") })).toBeNull();
+  });
+
+  it("says which grill queue a digest with notifications showed, an empty one too", () => {
+    expect(buildDigest({ now: tuesday10, notifications: [row()], grillQueue: queue("REC-50"), grillQueueShown: ["REC-50"] })!.grillQueue).toEqual(["REC-50"]);
+    expect(buildDigest({ now: tuesday10, notifications: [row()], grillQueueShown: ["REC-50"] })!.grillQueue).toEqual([]);
   });
 
   it("sends nothing at a weekend", () => {
@@ -140,7 +171,7 @@ describe("buildDigest", () => {
     const lines = buildDigest({
       now: tuesday10,
       notifications: [row(), row({ kind: "grill-reminder", ticket: "REC-60", task: null, reason: "Silent for 2 days." })],
-      grillQueue: ["REC-61 is next"],
+      grillQueue: [{ ticket: "REC-61", line: "REC-61 is next" }],
     })!.text.split("\n");
     const at = lines.indexOf("*Grill queue and reminders*");
     expect(at).toBeGreaterThan(lines.indexOf("*Failed or held*"));

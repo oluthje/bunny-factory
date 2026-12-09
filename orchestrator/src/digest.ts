@@ -1,8 +1,10 @@
 // The digest: the hourly Slack DM listing everything waiting on Oscar. Here: which notification a
-// run's end records, and the DM that the unsent notifications give at a given time, or none.
+// run's end records, and the DM that the unsent notifications and the grill queue give at a given
+// time, or none.
 // Pure: no I/O, so it is unit-tested in test/digest.test.ts. Its neighbours: db/index.ts keeps the
 // notification rows, task.ts, sweeps/bulk-batches.ts and grill-queue.ts record them, and
-// functions/digest.ts is the clock that sends the DM (slack.ts) and marks the rows sent.
+// functions/digest.ts is the clock that sends the DM (slack.ts), marks the rows sent and records
+// the grill queue it showed.
 
 /**
  * What a notification is about, and so its section of the digest:
@@ -32,12 +34,20 @@ export type DigestInput = {
   now: Date;
   /** The notifications not yet sent. */
   notifications: readonly Notification[];
-  /** The grill queue, one line per grill, already in Slack's mrkdwn. Shown only in a digest that has notifications. */
-  grillQueue?: readonly string[];
+  /** The grill queue, in order: shown in every digest that is sent, and itself news when it changed. */
+  grillQueue?: readonly GrillQueueLine[];
+  /** The tickets of the grill queue the last digest showed, in order. None when no digest has shown one. */
+  grillQueueShown?: readonly string[];
 };
 
-/** The DM to send, and the ids of the notifications it covers, to mark sent once it is posted. */
-export type Digest = { text: string; sent: string[] };
+/** One grill in the queue: its ticket's identifier, and its line, already in Slack's mrkdwn. */
+export type GrillQueueLine = { ticket: string; line: string };
+
+/**
+ * The DM to send, the ids of the notifications it covers, to mark sent once it is posted, and the
+ * tickets of the grill queue it shows, in order, to record as shown then.
+ */
+export type Digest = { text: string; sent: string[]; grillQueue: string[] };
 
 /** The digest's hours are Oscar's, whatever time zone the clocks that file tickets use. */
 export const DIGEST_TIME_ZONE = "Europe/Copenhagen";
@@ -103,22 +113,27 @@ function newestPerTicket(rows: readonly Notification[]): Notification[] {
 }
 
 /**
- * The digest to send now, or null: nothing is sent with no notifications, at a weekend, or outside
- * 08:00–18:00 in Copenhagen. A notification held back stays unsent, so the first digest in hours
- * carries it. A ticket whose run ended waiting on Oscar more than once is shown once, by its newest
+ * The digest to send now, or null: nothing is sent with nothing new, at a weekend, or outside
+ * 08:00–18:00 in Copenhagen. New is a notification, or a grill queue with other tickets or another
+ * order than the last digest showed: a queue that only stays as it was is never sent on its own, and
+ * neither is one that emptied. A notification held back stays unsent, and a changed queue unshown,
+ * so the first digest in hours carries them. A ticket whose run ended waiting on Oscar more than once is shown once, by its newest
  * notification, under that one's section; every notification read is marked sent.
  */
 export function buildDigest(input: DigestInput): Digest | null {
-  const { now, notifications, grillQueue = [] } = input;
-  if (notifications.length === 0 || !inDigestHours(now)) return null;
+  const { now, notifications, grillQueue = [], grillQueueShown = [] } = input;
+  const queue = grillQueue.map((g) => g.ticket);
+  const queueChanged = queue.length > 0 && queue.join("\n") !== grillQueueShown.join("\n");
+  if ((notifications.length === 0 && !queueChanged) || !inDigestHours(now)) return null;
 
   const runEnds = newestPerTicket(notifications.filter((n) => n.kind === "needs-merge" || n.kind === "held"));
   const shown = [...runEnds, ...newestPerTicket(notifications.filter((n) => n.kind === "refactor-ready"))];
   const sections = SECTIONS.map(({ title, kinds }) => ({ title, lines: shown.filter((n) => kinds.includes(n.kind)).map(itemLine) }));
   const reminders = newestPerTicket(notifications.filter((n) => n.kind === "grill-reminder")).map(itemLine);
-  sections.push({ title: GRILL_SECTION, lines: [...reminders, ...grillQueue.map((l) => `• ${l}`)] });
+  sections.push({ title: GRILL_SECTION, lines: [...reminders, ...grillQueue.map((g) => `• ${g.line}`)] });
 
   const count = shown.length + reminders.length;
   const body = sections.filter((s) => s.lines.length > 0).flatMap((s) => ["", `*${s.title}*`, ...s.lines]);
-  return { text: [`*${count} waiting on you*`, ...body].join("\n"), sent: notifications.map((n) => n.id) };
+  const title = notifications.length === 0 ? "*The grill queue changed*" : `*${count} waiting on you*`;
+  return { text: [title, ...body].join("\n"), sent: notifications.map((n) => n.id), grillQueue: queue };
 }

@@ -374,15 +374,15 @@ describe("grillQueueLines", () => {
         new Date(AT),
       ),
     ).toEqual([
-      "<https://linear.app/bunnyinc/issue/REC-7|REC-7> Split the invoice builder — in its thread, last message 3h ago",
-      "<https://linear.app/bunnyinc/issue/REC-8|REC-8> Drop the &lt;legacy&gt; exporter — queued",
-      "<https://linear.app/bunnyinc/issue/REC-9|REC-9> Merge the two price lists — queued",
+      { ticket: "REC-7", line: "<https://linear.app/bunnyinc/issue/REC-7|REC-7> Split the invoice builder — in its thread, last message 3h ago" },
+      { ticket: "REC-8", line: "<https://linear.app/bunnyinc/issue/REC-8|REC-8> Drop the &lt;legacy&gt; exporter — queued" },
+      { ticket: "REC-9", line: "<https://linear.app/bunnyinc/issue/REC-9|REC-9> Merge the two price lists — queued" },
     ]);
   });
 
   it("says when a grill is being approved, and leaves ended ones out", () => {
     const lines = grillQueueLines([grill("REC-7", "Split it", "approving", daysAgo(4)), grill("REC-6", "Old", "done", daysAgo(9)), grill("REC-5", "Older", "rejected", daysAgo(9))], new Date(AT));
-    expect(lines).toEqual(["<https://linear.app/bunnyinc/issue/REC-7|REC-7> Split it — writing the spec and tickets"]);
+    expect(lines).toEqual([{ ticket: "REC-7", line: "<https://linear.app/bunnyinc/issue/REC-7|REC-7> Split it — writing the spec and tickets" }]);
   });
 
   it("is empty with no grills", () => {

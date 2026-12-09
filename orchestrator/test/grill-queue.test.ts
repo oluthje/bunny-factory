@@ -74,7 +74,7 @@ vi.mock("../src/grill-runtime.ts", async () => {
   };
 });
 
-const { moveGrill, openGrillInThread, openGrills, promoteGrill, recordGrill, unsentNotifications } = await import("../src/db/index.ts");
+const { grillQueueShown, markNotificationsSent, moveGrill, openGrillInThread, openGrills, promoteGrill, recordGrill, recordGrillQueueShown, unsentNotifications } = await import("../src/db/index.ts");
 const { buildDigest } = await import("../src/digest.ts");
 const { grillQueueLines } = await import("../src/grill-lifecycle.ts");
 const { onGrillButton, onGrillMessage, syncGrillQueue } = await import("../src/grill-queue.ts");
@@ -83,6 +83,9 @@ const { getGrill } = await import("../src/db/index.ts");
 const states = () => Object.fromEntries(openGrills().map((g) => [g.ticketIdentifier, g.state]));
 const say = (identifier: string, text: string, files: { name: string | null }[] = []) =>
   onGrillMessage({ kind: "grill message", grill: openGrillInThread("D1", `thread-${identifier}`)!.id, channel: "D1", ts: "1.1", threadTs: `thread-${identifier}`, text, files });
+
+/** The digest an hourly clock would send now, from what the database holds. */
+const nextDigest = () => buildDigest({ now: new Date(), notifications: unsentNotifications(), grillQueue: grillQueueLines(openGrills(), new Date()), grillQueueShown: grillQueueShown() });
 
 const click = (grill: string, action: "approve" | "reject" | "keep-grilling") => onGrillButton({ kind: "grill button", grill, action, channel: "D1", messageTs: "7.7" });
 const grillFor = (identifier: string) => openGrillInThread("D1", `thread-${identifier}`)!.id;
@@ -133,7 +136,7 @@ describe("the grill queue", () => {
   it("keeps a skipped grill behind every ticket filed before the skip, one labelled afterwards included", async () => {
     labelled = [ticket(3, "2026-12-03T10:00:00.000Z"), ...labelled];
     expect((await syncGrillQueue())?.queued).toEqual(["REC-3"]);
-    expect(grillQueueLines(openGrills(), new Date()).map((l) => l.match(/REC-\d+/)![0])).toEqual(["REC-2", "REC-3", "REC-1"]);
+    expect(grillQueueLines(openGrills(), new Date()).map((l) => l.ticket)).toEqual(["REC-2", "REC-3", "REC-1"]);
   });
 
   it("reminds Oscar in the digest after 2 days of silence on the active grill, with the queue, and cancels nothing", async () => {
@@ -151,6 +154,10 @@ describe("the grill queue", () => {
     // Not again an hour later.
     vi.setSystemTime(new Date("2026-12-09T10:30:00Z"));
     expect(await syncGrillQueue()).toBeNull();
+    // Nor the queue that digest showed, which is as it was.
+    markNotificationsSent(digest.sent);
+    recordGrillQueueShown(digest.grillQueue);
+    expect(nextDigest()).toBeNull();
   });
 
   it("ends the active grill when its ticket is closed or unlabelled in Linear, deletes its runner and promotes the next", async () => {
@@ -158,6 +165,19 @@ describe("the grill queue", () => {
     expect(await syncGrillQueue()).toEqual({ queued: [], ended: ["REC-2"], promoted: "REC-3", reminded: [] });
     expect(did).toEqual(["delete-runner REC-2", expect.stringContaining("post REC-2: _The ticket was closed"), "open-thread REC-3", "start-runner REC-3"]);
     expect(states()).toEqual({ "REC-1": "queued", "REC-3": "warm" });
+  });
+
+  it("shows the queue in the next digest once it has changed, with nothing else to say, and only once", () => {
+    const digest = nextDigest()!;
+    expect(digest.text.split("\n")).toEqual([
+      "*The grill queue changed*",
+      "",
+      "*Grill queue and reminders*",
+      expect.stringMatching(/^• <https:\/\/linear\.app\/bunnyinc\/issue\/REC-3\|REC-3> Candidate 3 — in its thread/),
+      "• <https://linear.app/bunnyinc/issue/REC-1|REC-1> Candidate 1 — queued",
+    ]);
+    recordGrillQueueShown(digest.grillQueue);
+    expect(nextDigest()).toBeNull();
   });
 
   it("brings a skipped grill back in the thread it has, once the grills ahead of it have ended", async () => {
