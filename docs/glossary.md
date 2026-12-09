@@ -12,7 +12,7 @@ A system of agents that turns tickets, PRs and schedules into merged code, deplo
 ## Tasks and runs
 
 **Task**:
-A kind of work the factory performs, defined once and run many times: explore, implement, fix-ci, review, merge, resolve, refactor-scan, qa-plan, qa, ratchet. A task may work on a ticket, a PR, or the codebase as a whole.
+A kind of work the factory performs, defined once and run many times: explore, implement, fix-ci, review, merge, resolve, refactor-scan, qa-plan, qa, hunt, ratchet. A task may work on a ticket, a PR, or the codebase as a whole.
 _Avoid_: job, workflow, action
 
 **Trigger**:
@@ -57,8 +57,24 @@ A subagent of a `qa` run that walks a few flows sharing a screen, and the suspec
 _Avoid_: tester, worker, runner (the runner is the machine)
 
 **Defect**:
-A reproduced failure of a flow, or a place where the UI or API breaks its documented contract, with evidence and a severity. A `qa` run files each new one as a Linear ticket labelled Bug, whose priority is its severity; a **known defect** is any open Bug ticket, or one done lately, which a match turns into a regression.
+A reproduced failure of a flow, or a place where the UI or API breaks its documented contract, with evidence and a severity. A `qa` run files each new one as a Linear ticket labelled Bug, whose priority is its severity; a **known defect** is any open Bug ticket, or one done lately, which a match turns into a regression. A `hunt` grades by tier instead of severity (the `factory-qa-risk` skill): a Critical or Core failure is a defect, filed Urgent or High; a Contained or Cosmetic one is a nitpick.
 _Avoid_: bug, issue, finding, problem (Bug is fine as the name of the Linear label)
+
+**Hunt**:
+The task that takes one invariant and tries to break it on `main`, filing a ticket per defect. Also one run of it.
+_Avoid_: bug hunt, bug bash, audit, sweep (the orchestrator has sweeps)
+
+**Invariant**:
+A relationship between numbers that must hold across surfaces, such as an accepted quote equalling its first invoice. Listed in `orchestrator/tasks/hunt/invariants.md`.
+_Avoid_: rule, check, assertion, reconciliation
+
+**Nitpick**:
+A reproduced failure in the Contained or Cosmetic tier. One line in a hunt's summary comment, never a ticket.
+_Avoid_: minor defect, low severity, polish, papercut
+
+**Open question**:
+An expected behaviour a run could neither source nor settle by arithmetic. Oscar answers it; the answer goes into `invariants.md`.
+_Avoid_: ambiguity, unknown
 
 **Runner gap**:
 Something production does that the runner can't, such as calling a third-party API. A flow stopped by one is **blocked**, never a defect.

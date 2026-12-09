@@ -3,6 +3,7 @@
 import type { Task } from "../src/task.ts";
 import { explore } from "./explore/index.ts";
 import { fixCi } from "./fix-ci/index.ts";
+import { hunt } from "./hunt/index.ts";
 import { implement } from "./implement/index.ts";
 import { merge } from "./merge/index.ts";
 import { qa } from "./qa/index.ts";
@@ -11,6 +12,6 @@ import { refactorScan } from "./refactor-scan/index.ts";
 import { resolve } from "./resolve/index.ts";
 import { review } from "./review/index.ts";
 
-export type TaskName = "implement" | "review" | "explore" | "merge" | "refactor-scan" | "resolve" | "fix-ci" | "qa" | "qa-plan";
+export type TaskName = "implement" | "review" | "explore" | "merge" | "refactor-scan" | "resolve" | "fix-ci" | "qa" | "qa-plan" | "hunt";
 
-export const TASKS: Record<TaskName, Task> = { implement, review, explore, merge, "refactor-scan": refactorScan, resolve, "fix-ci": fixCi, qa, "qa-plan": qaPlan };
+export const TASKS: Record<TaskName, Task> = { implement, review, explore, merge, "refactor-scan": refactorScan, resolve, "fix-ci": fixCi, qa, "qa-plan": qaPlan, hunt };

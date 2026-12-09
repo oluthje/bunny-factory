@@ -2,7 +2,7 @@
 
 Each run gets its task's prompt (and extract prompt), its task's skills and Claude Code's settings, nothing else. Changing any of them needs no snapshot rebuild.
 
-A task may add input files too big for its prompt (`Prepared.inputs`): `qa` and `qa-plan` get the known defects as `~/run/known-defects.md`, with an index in the prompt.
+A task may add input files too big for its prompt (`Prepared.inputs`): `qa`, `qa-plan` and `hunt` get the known defects as `~/run/known-defects.md`, with an index in `qa-plan`'s prompt.
 
 The prompt's Linear uploads come along too: a mockup in the ticket or a screenshot in a comment needs the Linear API key, which the runner never holds. The orchestrator downloads each one to `~/run/linear-uploads/` and points the prompt at that copy (`src/linear-uploads.ts`).
 
@@ -34,9 +34,10 @@ Permissions stay on the command line (`--dangerously-skip-permissions` in `src/f
 | Skill | What it is | Tasks |
 |---|---|---|
 | `factory-rules` | The rules every run follows: headless decisions, time budget, fixed point, gaps | all |
-| `factory-stack` | Reference for the Bunny stack in the runner: repos, services, specs, login, runner gaps | `implement`, `review`, `explore`, `resolve`, `fix-ci`, `qa` (its walkers) |
-| `factory-capture` | How to take screenshots and videos (Playwright browser, with cursor and subtitles, or screen recording, with its scripts), and check them | `implement`, `qa` (its walkers) |
+| `factory-stack` | Reference for the Bunny stack in the runner: repos, services, specs, login, runner gaps | `implement`, `review`, `explore`, `resolve`, `fix-ci`, `qa` (its walkers), `hunt` |
+| `factory-capture` | How to take screenshots and videos (Playwright browser, with cursor and subtitles, or screen recording, with its scripts), and check them | `implement`, `qa` (its walkers), `hunt` |
 | `factory-evidence` | Before-and-after screenshots or videos for a visual change, taken as `factory-capture` says | `implement` |
+| `factory-qa-risk` | The bar: grades a reproduced failure as a defect (Critical, Core), a nitpick (Contained, Cosmetic) or an open question; the customer-reachable rule, account fast forward and "Expected cites its source"; the classes where money breaks | `hunt` |
 | `implement`, `tdd`, `codebase-design` | Matt Pocock's skills, copied from `~/development/.claude/skills` on 2026-11-18 | `implement`; `codebase-design` also `refactor-scan` |
 | `code-review` | Matt Pocock's, same copy | `implement`, `review` |
 | `refactor-codebase` | Oscar's own, copied unchanged from `~/development/.claude/skills` on 2026-12-08, with its `SMELLS.md` and `HTML-REPORT.md`. It has no upstream, so `skills-lock.json` has no entry for it | `refactor-scan` |
