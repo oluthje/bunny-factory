@@ -43,9 +43,9 @@ export async function onGrillEvent(grillId: string, event: GrillEvent): Promise<
   }
 }
 
-/** Takes Oscar's message in a grill's thread to the grill: to its session, unless it's "skip". */
+/** Takes Oscar's message in a grill's thread to the grill: to its session, unless it's "skip". Its files stay in Slack: the session is told of them. */
 export async function onGrillMessage(message: GrillMessage): Promise<void> {
-  await onGrillEvent(message.grill, { kind: "message", text: message.text });
+  await onGrillEvent(message.grill, { kind: "message", text: message.text, files: message.files });
 }
 
 /**

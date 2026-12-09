@@ -53,7 +53,35 @@ describe("slackInbound", () => {
       ts: "1800000000.000200",
       threadTs: "1800000000.000100",
       text: "hello",
+      files: [],
     });
+  });
+
+  it("gives a message Oscar sent with files in a grill's thread, with its text and each file's name", () => {
+    const sent = dm({
+      subtype: "file_share",
+      ts: "1800000000.000200",
+      thread_ts: "1800000000.000100",
+      text: "this screen",
+      files: [{ id: "F1", name: "invoice.png" }, { id: "F2", file_access: "check_file_info" }],
+    });
+    expect(slackInbound(request(sent), opts)).toEqual({
+      kind: "grill message",
+      grill: "grill-1",
+      channel: "D1",
+      ts: "1800000000.000200",
+      threadTs: "1800000000.000100",
+      text: "this screen",
+      files: [{ name: "invoice.png" }, { name: null }],
+    });
+  });
+
+  it("gives a file Oscar sent with no text, and still ignores another user's or the bot's", () => {
+    const files = [{ id: "F1", name: "invoice.png" }];
+    expect(slackInbound(request(dm({ subtype: "file_share", thread_ts: "1800000000.000100", text: "", files })), opts)).toMatchObject({ kind: "grill message", text: "", files: [{ name: "invoice.png" }] });
+    expect(slackInbound(request(dm({ subtype: "file_share", files })), opts)).toEqual({ kind: "dm", channel: "D1", ts: "1800000000.000100", threadTs: null, text: "hello" });
+    expect(slackInbound(request(dm({ subtype: "file_share", user: "U0SOMEONE", files })), opts)).toEqual({ kind: "ignored", reason: "another user" });
+    expect(slackInbound(request(dm({ subtype: "file_share", bot_id: "B1", files })), opts)).toEqual({ kind: "ignored", reason: "not a message from a person" });
   });
 
   it("gives a message in a thread no open grill has as a DM, with its thread", () => {
@@ -94,6 +122,7 @@ describe("slackInbound", () => {
   it("ignores the bot's own messages, and edits and deletions", () => {
     expect(slackInbound(request(dm({ user: OSCAR, bot_id: "B1" })), opts)).toEqual({ kind: "ignored", reason: "not a message from a person" });
     expect(slackInbound(request(dm({ subtype: "message_changed", user: undefined })), opts)).toEqual({ kind: "ignored", reason: "not a message from a person" });
+    expect(slackInbound(request(dm({ subtype: "message_deleted", user: undefined })), opts)).toEqual({ kind: "ignored", reason: "not a message from a person" });
   });
 
   it("ignores a message outside a DM, and other kinds of event", () => {

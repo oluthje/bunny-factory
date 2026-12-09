@@ -45,7 +45,7 @@ describe("receiveSlack", () => {
     expect(answer.status).toBe(200);
     expect(onGrillMessage).not.toHaveBeenCalled();
     await answer.after();
-    expect(onGrillMessage).toHaveBeenCalledExactlyOnceWith({ kind: "grill message", grill: "grill-1", channel: "D1", ts: "10.1", threadTs: "9.9", text: "why is this a smell?" });
+    expect(onGrillMessage).toHaveBeenCalledExactlyOnceWith({ kind: "grill message", grill: "grill-1", channel: "D1", ts: "10.1", threadTs: "9.9", text: "why is this a smell?", files: [] });
     expect(postMessage).not.toHaveBeenCalled();
   });
 

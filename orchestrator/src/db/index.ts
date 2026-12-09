@@ -11,7 +11,7 @@ import type { FactoryState } from "../logic.ts";
 import type { PastRun } from "../transitions.ts";
 import type { ColdStart } from "../grill.ts";
 import type { GrillState } from "../grill-lifecycle.ts";
-import { cursors, factoryState, grills, grillStarts, notifications, runs } from "./schema.ts";
+import { cursors, digestState, factoryState, grills, grillStarts, notifications, runs } from "./schema.ts";
 
 fs.mkdirSync(config.dataDir, { recursive: true });
 const sqlite = new Database(path.join(config.dataDir, "factory.db"));
@@ -211,6 +211,18 @@ export function unsentNotifications(): Notification[] {
 export function markNotificationsSent(ids: string[]): void {
   if (ids.length === 0) return;
   db.update(notifications).set({ sentAt: new Date().toISOString() }).where(inArray(notifications.id, ids)).run();
+}
+
+/** The tickets of the grill queue the last digest showed, in queue order. None when no digest has shown one. */
+export function grillQueueShown(): string[] {
+  return db.select().from(digestState).where(eq(digestState.id, 1)).get()?.grillQueue ?? [];
+}
+
+/** Records the grill queue a digest showed, once it is posted. */
+export function recordGrillQueueShown(tickets: string[]): void {
+  const sentAt = new Date().toISOString();
+  db.insert(digestState).values({ id: 1, grillQueue: tickets, sentAt })
+    .onConflictDoUpdate({ target: digestState.id, set: { grillQueue: tickets, sentAt } }).run();
 }
 
 export type GrillRow = typeof grills.$inferSelect;

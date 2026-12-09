@@ -76,6 +76,17 @@ export const notifications = sqliteTable("notifications", {
 });
 
 /**
+ * One row (id 1): what the last digest that was sent showed besides its notifications, so the next
+ * can tell what is new (src/digest.ts). No row means no digest has been sent since the table came.
+ */
+export const digestState = sqliteTable("digest_state", {
+  id: integer("id").primaryKey(),
+  /** The tickets of the grill queue that digest showed, in queue order. Empty when it showed none. */
+  grillQueue: text("grill_queue", { mode: "json" }).$type<string[]>().notNull(),
+  sentAt: text("sent_at").notNull(),
+});
+
+/**
  * One row per grill: the ticket it's about, where it is in its lifecycle (src/grill-lifecycle.ts),
  * the Slack thread it's held in and its runner. Kept forever; an ended grill's runner is deleted.
  */
