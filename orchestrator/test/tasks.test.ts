@@ -18,7 +18,7 @@ describe("taskFromLabels", () => {
   it("rejects a factory label with no known task", () => {
     expect(taskFromLabels(["oscar-factory:deploy"])).toEqual({
       ok: false,
-      reason: "Unknown factory label `oscar-factory:deploy`. Known: `oscar-factory:implement`, `oscar-factory:review`, `oscar-factory:explore`, `oscar-factory:merge`, `oscar-factory:refactor-scan`, `oscar-factory:resolve`, `oscar-factory:fix-ci`, `oscar-factory:qa`, `oscar-factory:qa-plan`, `oscar-factory:hunt`.",
+      reason: "Unknown factory label `oscar-factory:deploy`. Known: `oscar-factory:implement`, `oscar-factory:review`, `oscar-factory:explore`, `oscar-factory:merge`, `oscar-factory:refactor-scan`, `oscar-factory:resolve`, `oscar-factory:fix-ci`, `oscar-factory:qa`, `oscar-factory:qa-plan`, `oscar-factory:hunt`, `oscar-factory:adhoc`.",
     });
   });
 
@@ -102,7 +102,7 @@ describe("TASKS", () => {
   });
 
   it("has refactor-scan as the one task that proposes refactors", () => {
-    expect(Object.keys(TASKS).sort()).toEqual(["explore", "fix-ci", "hunt", "implement", "merge", "qa", "qa-plan", "refactor-scan", "resolve", "review"]);
+    expect(Object.keys(TASKS).sort()).toEqual(["adhoc", "explore", "fix-ci", "hunt", "implement", "merge", "qa", "qa-plan", "refactor-scan", "resolve", "review"]);
   });
 
   it("gives refactor-scan origin/main only, no stack and no browser, 40 minutes, and the scans' clock", () => {
@@ -129,6 +129,13 @@ describe("TASKS", () => {
   it("gives hunt the browser, the stack, origin/main, nothing pushed, 60 minutes and the invariant list", () => {
     expect(TASKS.hunt).toMatchObject({ browser: true, stack: true, branch: "none", base: null, timeLimitMinutes: 60, onBulkParent: false, clock: null, docs: ["invariants.md"] });
     expect(skillsFor("hunt")).toEqual(["factory-rules", "factory-stack", "factory-qa-risk", "factory-capture"]);
+  });
+
+  it("gives adhoc the browser, the stack, the branch its ticket names, nothing pushed, and 45 minutes", () => {
+    expect(TASKS.adhoc).toMatchObject({ browser: true, stack: true, branch: "none", timeLimitMinutes: 45, onBulkParent: false, clock: null, docs: [] });
+    expect(skillsFor("adhoc")).toEqual(["factory-rules", "factory-stack", "factory-capture"]);
+    expect(TASKS.adhoc.base?.(ticket({ description: "**Branch:** release/2026-12-09\n\nTry the new quote builder." }))).toBe("release/2026-12-09");
+    expect(TASKS.adhoc.base?.(ticket({ description: "Try the new quote builder." }))).toBeNull();
   });
 
   it("gives explore the browser, the stack, origin/main only, and 20 minutes", () => {
@@ -178,8 +185,8 @@ describe("runner files", () => {
   });
 
   it("has an extract prompt for every task with a structured pass", () => {
-    // resolve and fix-ci have no pass: their resolution and fix are posted as written.
-    for (const task of tasks.filter((t) => t !== "resolve" && t !== "fix-ci")) expect(fs.existsSync(path.join(TASKS_DIR, task, "extract.md")), task).toBe(true);
+    // resolve, fix-ci and adhoc have no pass: their resolution, fix and report are posted as written.
+    for (const task of tasks.filter((t) => !["resolve", "fix-ci", "adhoc"].includes(t))) expect(fs.existsSync(path.join(TASKS_DIR, task, "extract.md")), task).toBe(true);
   });
 
   it("has Claude Code settings that parse, with every env value a string", () => {

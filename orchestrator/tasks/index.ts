@@ -1,6 +1,7 @@
 // The registry: every task, by name. The only file in tasks/ that src/ imports, and one no task
 // imports. Adding a task is a folder in tasks/ and a line here (see docs/coding-standards.md).
 import type { Task } from "../src/task.ts";
+import { adhoc } from "./adhoc/index.ts";
 import { explore } from "./explore/index.ts";
 import { fixCi } from "./fix-ci/index.ts";
 import { hunt } from "./hunt/index.ts";
@@ -12,6 +13,6 @@ import { refactorScan } from "./refactor-scan/index.ts";
 import { resolve } from "./resolve/index.ts";
 import { review } from "./review/index.ts";
 
-export type TaskName = "implement" | "review" | "explore" | "merge" | "refactor-scan" | "resolve" | "fix-ci" | "qa" | "qa-plan" | "hunt";
+export type TaskName = "implement" | "review" | "explore" | "merge" | "refactor-scan" | "resolve" | "fix-ci" | "qa" | "qa-plan" | "hunt" | "adhoc";
 
-export const TASKS: Record<TaskName, Task> = { implement, review, explore, merge, "refactor-scan": refactorScan, resolve, "fix-ci": fixCi, qa, "qa-plan": qaPlan, hunt };
+export const TASKS: Record<TaskName, Task> = { implement, review, explore, merge, "refactor-scan": refactorScan, resolve, "fix-ci": fixCi, qa, "qa-plan": qaPlan, hunt, adhoc };

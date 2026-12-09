@@ -25,7 +25,7 @@ The chain: `explore` (easy call) → `implement` (pushed commits) → `fix-ci` (
 
 `refactor-scan` sits before it: on its clock it files a ticket for each of a scan's strongest findings, at most 3, each a candidate labelled `oscar-factory:grill`, which waits for its grill with Oscar.
 
-The QA tasks stand apart: they test a branch and change no code. A `qa-plan` run waits on Oscar; a `qa` run files its defects as Bug tickets and waits on no one (design: [docs/qa-design.md](../../docs/qa-design.md)). `qa-plan` proposes QA scopes → Oscar accepts → each is filed as a `qa` sub-ticket, and the `qa` runs go in parallel. Oscar can also file a `qa` ticket by hand. A `hunt` tests `main` instead of a branch: it takes one invariant and tries to break it (design: [docs/hunt-design.md](../../docs/hunt-design.md)).
+The QA tasks stand apart: they test a branch and change no code. A `qa-plan` run waits on Oscar; a `qa` run files its defects as Bug tickets and waits on no one (design: [docs/qa-design.md](../../docs/qa-design.md)). `qa-plan` proposes QA scopes → Oscar accepts → each is filed as a `qa` sub-ticket, and the `qa` runs go in parallel. Oscar can also file a `qa` ticket by hand. A `hunt` tests `main` instead of a branch: it takes one invariant and tries to break it (design: [docs/hunt-design.md](../../docs/hunt-design.md)). `adhoc` stands apart too: an open-ended brief, read-only, ending in a report that waits on Oscar.
 
 ### `implement`
 
@@ -199,6 +199,28 @@ explore/extract.md           not called by the agent: the factory resumes the se
                                    same zod schema (`findings.ts`), retried up to 2 times. The questions are
                                    rendered as cards (`src/questions.ts`) above the findings, which fold
                                    once the cards carry what Oscar must answer, or on an easy call.
+```
+
+### `adhoc`
+
+Starts from: the `oscar-factory:adhoc` label, on a ticket Oscar files by hand whose description is an open-ended brief: "try the new quote builder and tell me what's off", "find out how proration treats a mid-period seat change". An optional `**Branch:** <name>` line picks the branch it works on (`qa/scope.ts` `branchOf`); without one, `main`.
+
+Ends with: a report, and no commits. The factory uploads the captures the report names and posts it on the ticket as written, captures inline, as a comment tagged `adhoc report`. The ticket always waits on Oscar: he picks which findings become tickets, or replies and puts the label back, and the next run gets his comments and the last report. A timed-out run posts what it wrote, flagged as maybe unfinished. There is no structured pass: nothing is routed on the report.
+
+It works on `origin/<base>` (`branch: "none"`): every repo is detached and nothing is pushed. It gets the stack, the browser and 45 minutes. `prepare` gives it the known defects as `qa` does (`qa/defects.ts`), so an issue already ticketed is named, not reported again.
+
+```
+adhoc/prompt.md              the brief, Oscar's comments and the last report (renderThread), how many
+│                            known defects there are; the known defects file at ~/run/known-defects.md
+├── 1. factory-rules
+├── 2. factory-stack
+├── 3. factory-capture              screenshots and videos, and checking them
+├── 4–5. read the brief, do it      the reading that gives Oscar the most to act on, recorded as a Decision
+├── 6–7. evidence, each issue       every claim backed; an issue matched against the known defects, else
+│                                   Steps from a fresh start, reproduced n/m, Expected with why, captured
+├── 8. the report                   fixed headings: Summary / Findings (one fold each: issue, known,
+│                                   possible regression or observation) / Open questions / Decisions (and Gaps)
+└── Finish line                     report written, captures on disk, no commits, clean git status
 ```
 
 ### `refactor-scan`
