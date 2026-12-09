@@ -369,9 +369,10 @@ hunt/prompt.md               the ticket, the invariant (renderInvariant), how ma
 ├── 7. run each flow                consistency across surfaces and the run's own arithmetic; documents on
 │                                   the API, the portal and the PDF (pdftotext); formattedQuote last; time
 │                                   only by accountFastForward, then Jobs::RevenueMovements::CronJob
-├── 8–9. failures, known defects    graded by the bar: a defect reproduced, its Expected sourced, its numbers,
-│                                   matched against known defects, labelled; a nitpick a line and a screenshot;
-│                                   a judgment an open question
+├── 8–9. failures, known defects    matched against known defects first: an open one recorded from the evidence
+│                                   at hand, not proved again; then graded by the bar: a new defect or a
+│                                   regression reproduced, its Expected sourced, its numbers, labelled; a nitpick
+│                                   a line and a screenshot; a judgment an open question
 ├── 10. the findings                fixed headings: Flows / Defects / Known defects checked again / Nitpicks /
 │                                   Open questions / Needs a human / Decisions (and Gaps)
 └── Finish line                     findings written, every evidence file there, clean git status

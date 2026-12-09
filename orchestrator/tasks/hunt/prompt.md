@@ -35,7 +35,7 @@ Also out of reach here: gateway declines, retries and dunning (DemoPay always su
 - Every repo is under `~/bunny`, at `origin/{{base}}`, detached, and the stack runs that code. Nothing you commit leaves the runner.
 - Evidence directory: `{{evidenceDir}}`
 - Findings path: `{{findingsPath}}`
-- Time limit: {{timeLimitMinutes}} minutes. Leave 10 for the findings. A flow you don't reach is reported as not reached.
+- Time limit: {{timeLimitMinutes}} minutes, from when you start. Leave 10 for the findings. A flow you don't reach is reported as not reached. You have no sense of elapsed time, so read the clock: first thing, run `date -u +%s` and write the deadline (that plus {{timeLimitMinutes}} × 60) to `~/run/deadline`; before each flow, run `echo $(( ($(cat ~/run/deadline) - $(date -u +%s)) / 60 ))` for the minutes left. Start a flow while more than 10 are left; stop for the findings when 10 or fewer are.
 
 ## Steps
 
@@ -48,7 +48,7 @@ Also out of reach here: gateway declines, retries and dunning (DemoPay always su
    - Data: seed it through the API or `bunny-stack run api bin/rails runner`. Seeding is setup, never a step that causes the wrong result: those go through the UI or the public API.
    - The API as an external client: an API client with client credentials (`bunny-stack run api bin/rails runner …`, or Settings → API Clients), its token from `https://bunny.bunny.internal/oauth/token` (reuse it: 12 a minute per client), then `/graphql` and `/api/...`. `DevAuthAsUser` is for seeding only.
    - Tax: install Simple Tax. Currencies: `fixed`-rate ones only. Payments: Manual Payment or DemoPay.
-7. **Run each flow**, creating the data it needs, and check it two ways:
+7. **Run each flow**, after reading the minutes left (Run values), creating the data it needs, and check it two ways:
    - **Consistency:** every surface the invariant lists agrees with the others. A disagreement is a defect with no judgment about intended behaviour.
    - **Your own arithmetic:** compute the expected number yourself from the cited source's rules, and compare every surface with it. This catches a number wrong the same way everywhere.
    - **Documents** (invoices, quotes, credit notes) are read on every surface a customer reads them from: the API (`formattedInvoice`, `formattedQuote`, `formattedCreditNote`), the portal's page, and the PDF, downloaded as the customer would from `/api/pdf/...`, its text extracted with `pdftotext`, the file kept as evidence. Compare totals, lines, tax and amount due. A number wrong only on the PDF is a defect.
@@ -56,10 +56,10 @@ Also out of reach here: gateway declines, retries and dunning (DemoPay always su
    - **Time moves only by account fast forward.** Call the `accountFastForward(id, forwardTo)` mutation over the API: it steps one account forward a day at a time, and only forward. Then run the analytics job it skips: `bunny-stack run api bin/rails runner 'Jobs::RevenueMovements::CronJob.perform_now(run_async: false, transition_date: Time.zone.parse("<forwardTo>"))'`. No `FAKEDATE`, no `X-Bunny-Time-Travel` header, no state written by hand to fake a date.
    - Evidence for every result, in the evidence directory: an end-state screenshot or the PDF for a pass, a `.txt` transcript of the key API calls (secrets masked).
 8. **Each failure**, graded with `factory-qa-risk`:
-   - **Critical or Core: a defect.** Write its numbered Steps from a fresh start, through the UI or the public API, seeded data as one `Given: …` step and any fast forward as a step with its date. Reproduce it by following them, and count: `3/3`. Capture it: a screenshot or a video in the app, the PDF for a document, and a failing spec where one is possible (write it under `~/bunny/api/spec/hunt/`, copy it to the evidence directory, delete it from `spec/`). Record the numbers that disagree, each with where you read it. Find it in the code when you can: `repo/path:line`.
+   - **First, check it against the known defects.** A match to an **open** one is already proven: don't prove it again. Record it with that ticket's id, the flow's steps as its Steps, the transcript or PDF you already have as its Evidence, `Reproduced: 1/1`, and its numbers; no new repro, no failing spec, no code location, no video. Then move to the next flow. A match to a **done** one is a regression: it gets the full treatment below, recorded with the done ticket's id.
+   - **Critical or Core, and new or a regression: a defect.** Write its numbered Steps from a fresh start, through the UI or the public API, seeded data as one `Given: …` step and any fast forward as a step with its date. Reproduce it by following them, and count: `3/3`. Capture it: a screenshot or a video in the app, the PDF for a document, and a failing spec where one is possible (write it under `~/bunny/api/spec/hunt/`, copy it to the evidence directory, delete it from `spec/`). Record the numbers that disagree, each with where you read it. Find it in the code when you can: `repo/path:line`.
    - **Its Expected cites its source**: the docs, the schema, the invariant list, a spec, or a ticket you were given. With none, a one-line reason: arithmetic or consistency is a defect; a judgment about how the product should behave is an **open question**, never a defect.
    - **The title states the wrong numbers**, in the screen's words, under 80 characters: `Quote total $1,204.50, first invoice $1,200.00 after mid-period upgrade`. One defect, one wrong result.
-   - Check it against the known defects. A match to an **open** one is recorded with that ticket's id. A match to a **done** one is a regression: recorded with the done ticket's id.
    - A new defect or a regression gets its labels, from the label rules above.
    - **Contained or Cosmetic: a nitpick.** One line, where, and a screenshot. No reproduction count, no code location, no chasing.
    - A runner gap is never a defect: the flow is blocked.
