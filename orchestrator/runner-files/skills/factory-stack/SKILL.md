@@ -30,6 +30,8 @@ Every service is already running natively (no Docker): Rails, Solid Queue, both 
 
 `cd ~/bunny/api && bin/rspec <files>`. The test database is prepared.
 
+Run only the spec files you wrote or changed, plus the specs of the files you changed: a few minutes at most. Never run a whole directory or component. CI runs the full suite on main every hour and catches the rest.
+
 ## Migrations
 
 Create a migration with `bunny-stack run api bin/rails generate migration <Name>`, so its version is the current time. Never type a version yourself, rounded or invented: other runs are writing migrations for related tickets at the same time, their branches are merged together, and Rails refuses two migrations with the same version.
