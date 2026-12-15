@@ -1,6 +1,6 @@
 ---
 name: factory-stack
-description: Reference for the Bunny stack in a factory run: repos, services, specs, browser login and runner gaps. Use when running, testing or looking at Bunny during a factory run.
+description: Reference for the Bunny stack in a factory run: repos, services, specs, browser login, seed data and runner gaps. Use when running, testing or looking at Bunny during a factory run.
 ---
 
 ## Repos
@@ -45,6 +45,20 @@ A headless Chromium is available through the Playwright MCP server, and it trust
 ```sh
 bunny-stack run api bin/rails runner 'puts Users::GenerateLoginLink.call(user: User.find_by!(email: "admin@bunny.com"), host: "bunny.bunny.internal").data[:login_url]'
 ```
+
+## Data
+
+The runner's database starts with no accounts, products, plans or price lists. When a ticket needs some, seed them yourself; an empty database is never a reason to skip a check or a screenshot.
+
+Bunny's own demo data covers most billing and quoting tickets. It takes a few minutes, and it replaces any demo data already there:
+
+```sh
+bunny-stack run api bin/rails runner 'op = Workflows.without_workflow { Warrens::CreateDemoData.call(warren: User.find_by!(email: "admin@bunny.com").warren) }; puts op.success? ? "ok" : op.errors.full_messages'
+```
+
+It builds a `Demo` product with plans `Basic` (flat), `Pro` (tiered annual, volume monthly with usage) and `Ultimate` (tiered annual, volume monthly with usage), each with an `Annual` and a `Monthly` price list (codes such as `pro-annual`), and 13 accounts. Nine of them have subscriptions with a year of history, a plan change and a quantity upgrade among them. Its source, `~/bunny/api/components/general/operations/warrens/create_demo_data.rb`, has every name and amount.
+
+When the ticket needs something it doesn't build (another currency, a proration, a specific tier), add just that on top with `bunny-stack run api bin/rails runner` or the API. Seeding is setup: what shows the change goes through the UI or the public API.
 
 ## Runner gaps
 
