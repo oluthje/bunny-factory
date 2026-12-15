@@ -96,6 +96,12 @@ describe("TASKS", () => {
     expect(TASKS.review).toMatchObject({ browser: false, stack: true, branch: "required" });
   });
 
+  it("has exactly one task review a whole bulk batch, review, which may run on a bulk parent", () => {
+    const batchReviewers = (Object.keys(TASKS) as TaskName[]).filter((t) => TASKS[t].reviewsBatch);
+    expect(batchReviewers).toEqual(["review"]);
+    expect(TASKS.review.onBulkParent).toBe(true);
+  });
+
   it("gives merge only the rules and its rubric: no browser, no stack, the branch read-only, and 10 minutes", () => {
     expect(TASKS.merge).toMatchObject({ browser: false, stack: false, branch: "read", timeLimitMinutes: 10, docs: ["rubric.md"] });
     expect(skillsFor("merge")).toEqual(["factory-rules"]);

@@ -36,6 +36,7 @@ export const merge: Task = {
   timeLimitMinutes: 10,
   clock: null,
   onBulkParent: false,
+  reviewsBatch: false,
   prepare,
   watch: null,
 };

@@ -29,6 +29,7 @@ export const qaPlan: Task = {
   timeLimitMinutes: 30,
   clock: null,
   onBulkParent: false,
+  reviewsBatch: false,
   prepare,
   // The QA verdict: a sub-ticket's run ending, or a change to a defect ticket related to one (its
   // priority, its state), brings it here.

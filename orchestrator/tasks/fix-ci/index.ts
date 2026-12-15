@@ -1,6 +1,6 @@
 // `fix-ci` stands between implement and review: it waits for CI on the ticket's PRs, and only
 // green CI goes on to review, or straight to merge, with the PRs marked ready, when Oscar's
-// `oscar-factory:skip-review` is on the ticket or its parent (gates.ts `skipReviewFrom`). Before any runner, it waits for CI as merge does (src/ci-wait.ts):
+// `oscar-factory:skip-review` is on the ticket or its parent and the last implement run finished in time (gates.ts `skipReviewFrom`). Before any runner, it waits for CI as merge does (src/ci-wait.ts):
 // green hands the ticket to review, still running when the wait runs out goes to Oscar, and red
 // starts the agent with each failed check's log. The agent reproduces the failure, fixes it in the
 // ticket's code, and commits; the factory pushes without force and hands the ticket back to
@@ -11,7 +11,7 @@
 import { isBulkBranch } from "../../src/bulk.ts";
 import { ciState } from "../../src/checks.ts";
 import { CI_WAIT_MINUTES, waitForCi } from "../../src/ci-wait.ts";
-import { countRunsSince } from "../../src/db/index.ts";
+import { countRunsSince, handOffTimedOut } from "../../src/db/index.ts";
 import { branchSha, commentOnPr, commitChecks, failedChecks, markReady } from "../../src/github.ts";
 import { SKIP_REVIEW_LABEL } from "../../src/labels.ts";
 import { ticketParent } from "../../src/linear.ts";
@@ -32,6 +32,7 @@ export const fixCi: Task = {
   timeLimitMinutes: 30,
   clock: null,
   onBulkParent: true, // gates the PR from a bulk parent's branch into main, as implement's next step
+  reviewsBatch: false,
   prepare,
   watch: null,
 };
@@ -42,9 +43,20 @@ async function prepare({ step, runId, ticket, branch, base, heads, openPrs, time
   // Green CI, or none to wait for: on to review, or to merge when the ticket skips review. Merge
   // refuses a draft, and review is what marks the PRs ready, so a skip marks them ready here.
   const handOff = async (text: string): Promise<Stop> => {
-    const parentLabels = await step.run("read-parent-labels", async () => (await ticketParent(ticket.id))?.labels ?? []);
-    const from = skipReviewFrom({ bulkParent: isBulkBranch(branch), labels: ticket.labels, parentLabels });
-    if (!from) return stop(`${text}\n\nHanding to review.`, { status: "succeeded", next: "review" });
+    // A new id: the return gained `implementTimedOut` (coding standards, rule 9).
+    const read = await step.run("read-skip-review", async () => ({
+      parentLabels: (await ticketParent(ticket.id))?.labels ?? [],
+      implementTimedOut: handOffTimedOut(ticket.id, "implement", "fix-ci"),
+    }));
+    const gate = { bulkParent: isBulkBranch(branch), labels: ticket.labels, parentLabels: read.parentLabels };
+    const from = skipReviewFrom({ ...gate, implementTimedOut: read.implementTimedOut });
+    if (!from) {
+      const skipped = skipReviewFrom({ ...gate, implementTimedOut: false });
+      const why = skipped
+        ? ` \`${SKIP_REVIEW_LABEL}\` is on ${skipped === "ticket" ? "the ticket" : "its parent"}, but the last implement run hit its time limit, so its own \`code-review\` may not have run.`
+        : "";
+      return stop(`${text}\n\nHanding to review.${why}`, { status: "succeeded", next: "review" });
+    }
     const urls = Object.values(openPrs);
     await step.run("mark-ready-skipping-review", async () => {
       for (const url of urls) await markReady(url);

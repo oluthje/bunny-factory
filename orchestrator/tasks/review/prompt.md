@@ -8,6 +8,8 @@ This is a factory run of the `review` task: review the ticket's branch below wit
 
 {{prContext}}
 
+{{batch}}
+
 ## Run values
 
 - Branch under review, already checked out in every repo: `{{branch}}`

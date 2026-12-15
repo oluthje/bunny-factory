@@ -3,8 +3,12 @@
 // ready. It runs specs, so it gets `factory-stack`, but no browser or evidence. A review that
 // reached a PR and left findings, smells included, hands them to implement once a round
 // (findings.ts), and implement's next run acts on them; otherwise it hands off to merge, whatever
-// its verdict: merge weighs the findings itself. The tree of its prompt is in tasks/README.md.
+// its verdict: merge weighs the findings itself. On a bulk parent it reviews the whole batch, with
+// the sub-tickets as the rest of the spec, and ends on Oscar's review instead of merge; the
+// bulk-batches sweep (src/sweeps/bulk-batches.ts) queues it there once every sub-ticket is closed. The tree of its prompt is in tasks/README.md.
+import { isBulkBranch } from "../../src/bulk.ts";
 import { ticketRuns } from "../../src/db/index.ts";
+import { subTickets } from "../../src/linear.ts";
 import { questionReport } from "../../src/questions.ts";
 import { handedOffBy } from "../../src/transitions.ts";
 import { branchDiff } from "../../src/git.ts";
@@ -33,7 +37,8 @@ export const review: Task = {
   base: null,
   timeLimitMinutes: null,
   clock: null,
-  onBulkParent: false,
+  onBulkParent: true, // reviews the whole batch, on the PR from a bulk parent's branch into main
+  reviewsBatch: true,
   prepare,
   watch: null,
 };
@@ -47,8 +52,16 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
   // same body, so the first open one will do.
   const reviewedPrBody = openUrls.length > 0 ? await step.run("fetch-pr-body", () => getPrBody(openUrls[0]!)) : null;
 
+  // On a bulk parent the branch is the whole batch: its sub-tickets are the rest of the spec.
+  const bulkParent = isBulkBranch(branch);
+  const batch = bulkParent
+    ? await step.run("read-sub-tickets", async () =>
+        (await subTickets(ticket.id)).map((t) => ({ identifier: t.identifier, title: t.title, url: t.url, description: t.description, state: t.state })),
+      )
+    : null;
+
   return {
-    vars: promptVars(reviewedPrBody),
+    vars: promptVars(reviewedPrBody, batch),
     outputs: { review: REVIEW },
     inputs: {},
     followUp: null,
@@ -100,10 +113,13 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
         // Findings left go back to implement, once a round: not when review's own findings
         // queued the latest implement run. Read here, inside the step, not between steps.
         const findings = extracted.ok ? extracted.findings : [];
+        const runs = ticketRuns(ticket.id);
         const next = reviewHandOff({
           posted: posted.urls.length > 0,
           findings: findings.length,
-          implementQueuedBy: handedOffBy(ticketRuns(ticket.id), "implement"),
+          implementQueuedBy: handedOffBy(runs, "implement"),
+          bulkParent,
+          queuedBy: handedOffBy(runs, "review"),
         });
         // A run that failed waits on Oscar whatever it asked for, so its findings aren't handed back.
         const handBack = next === "implement" && status === "succeeded";

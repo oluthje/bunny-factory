@@ -21,6 +21,7 @@ export const explore: Task = {
   timeLimitMinutes: 20,
   clock: null,
   onBulkParent: false,
+  reviewsBatch: false,
   prepare,
   watch: null,
 };

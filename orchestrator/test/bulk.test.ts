@@ -1,6 +1,6 @@
 // src/bulk.ts: bulk branch names, where a run works, and the sweep's next step for a batch.
 import { describe, expect, it } from "vitest";
-import { batchStep, bulkBranch, bulkParentOf, isBulkBranch, placeRun } from "../src/bulk.ts";
+import { batchPrBody, batchStep, bulkBranch, bulkParentOf, isBulkBranch, openItems, placeRun, withOpenItems } from "../src/bulk.ts";
 import { BULK_LABEL } from "../src/labels.ts";
 import { ticket } from "./fixtures.ts";
 
@@ -95,7 +95,7 @@ describe("placeRun", () => {
 
 describe("batchStep", () => {
   const step = (over: Partial<Parameters<typeof batchStep>[0]> = {}) =>
-    batchStep({ pr: null, branchSha: "tip", aheadOfMain: 0, subTicketsOpen: 1, ...over });
+    batchStep({ pr: null, branchSha: "tip", aheadOfMain: 0, subTicketsOpen: 1, review: "done", ...over });
   const pr = (state: "open" | "merged" | "closed", draft = false, headSha = "tip") => ({ state, draft, headSha });
 
   it("waits while nothing has merged into the bulk branch yet", () => {
@@ -106,7 +106,23 @@ describe("batchStep", () => {
     expect(step({ aheadOfMain: 2 })).toBe("open-draft");
   });
 
-  it("marks the draft ready once every sub-ticket is closed", () => {
+  it("queues a review of the whole batch once every sub-ticket is closed", () => {
+    expect(step({ pr: pr("open", true), aheadOfMain: 3, subTicketsOpen: 0, review: "due" })).toBe("review");
+  });
+
+  it("reviews the batch again when a sub-ticket added later merged into a ready PR", () => {
+    expect(step({ pr: pr("open"), aheadOfMain: 4, subTicketsOpen: 0, review: "due" })).toBe("review");
+  });
+
+  it("waits while the batch's review is queued or running", () => {
+    expect(step({ pr: pr("open", true), aheadOfMain: 3, subTicketsOpen: 0, review: "queued" })).toBe("wait");
+  });
+
+  it("doesn't review while sub-tickets are still open", () => {
+    expect(step({ pr: pr("open"), aheadOfMain: 3, subTicketsOpen: 1, review: "due" })).toBe("wait");
+  });
+
+  it("marks the draft ready once reviewed, when the review couldn't", () => {
     expect(step({ pr: pr("open", true), aheadOfMain: 3, subTicketsOpen: 0 })).toBe("mark-ready");
   });
 
@@ -133,5 +149,95 @@ describe("batchStep", () => {
 
   it("deletes a branch nothing merged into once every sub-ticket is closed", () => {
     expect(step({ aheadOfMain: 0, subTicketsOpen: 0 })).toBe("delete-empty");
+  });
+});
+
+describe("openItems", () => {
+  const body = [
+    "## Summary",
+    "",
+    "Text.",
+    "",
+    "**Decisions**",
+    "- Drafts count.",
+    "- Rows never merge.",
+    "  Continued.",
+    "",
+    "**Gaps**",
+    "- No screenshots.",
+    "",
+    "- code-review didn't run.",
+    "",
+    "## Evidence",
+    "",
+    "- Not a gap.",
+  ].join("\n");
+
+  it("copies each list verbatim, up to the next label or heading", () => {
+    expect(openItems(body)).toEqual({
+      decisions: "- Drafts count.\n- Rows never merge.\n  Continued.",
+      gaps: "- No screenshots.\n\n- code-review didn't run.",
+    });
+  });
+
+  it("reads heading and colon labels too", () => {
+    expect(openItems("### Decisions\n- A.\n\nGaps:\n- B.\n\nProse after.")).toEqual({ decisions: "- A.", gaps: "- B." });
+  });
+
+  it("finds nothing in a body without the lists", () => {
+    expect(openItems("## Summary\n\nJust prose.")).toEqual({ decisions: "", gaps: "" });
+  });
+});
+
+describe("batchPrBody", () => {
+  const parent = { identifier: "REC-40", url: "https://linear.app/x/REC-40" };
+
+  it("is only the head line before any sub-PR merged", () => {
+    expect(batchPrBody({ parent, branch: "factory/bulk/REC-40", subPrs: [] })).toBe(
+      "The bulk batch of [REC-40](https://linear.app/x/REC-40): its sub-tickets' PRs, each squashed into `factory/bulk/REC-40` with no per-PR review. Review it as one PR.",
+    );
+  });
+
+  it("lists each sub-PR's decisions and gaps under its title", () => {
+    const body = batchPrBody({
+      parent,
+      branch: "factory/bulk/REC-40",
+      subPrs: [
+        { url: "https://github.com/o/api/pull/1", title: "REC-41: Count drafts", body: "**Decisions**\n- Drafts count.\n\n**Gaps**\n- No spec for cancels." },
+        { url: "https://github.com/o/api/pull/2", title: "REC-42: Rows", body: "Nothing to note." },
+      ],
+    });
+    expect(body).toContain("## Open from sub-tickets");
+    expect(body).toContain("### [REC-41: Count drafts](https://github.com/o/api/pull/1)\n\n**Decisions**\n- Drafts count.\n\n**Gaps**\n- No spec for cancels.");
+    expect(body).toContain("### [REC-42: Rows](https://github.com/o/api/pull/2)\n\nNo decisions or gaps recorded.");
+  });
+
+  it("stays under GitHub's size limit", () => {
+    const big = { url: "u", title: "t", body: `**Decisions**\n${"- x\n".repeat(30_000)}` };
+    expect(batchPrBody({ parent, branch: "b", subPrs: [big] }).length).toBeLessThan(65_000);
+  });
+});
+
+describe("withOpenItems", () => {
+  const MARKER = "<!-- oscar-factory -->";
+  const one = [{ url: "u1", title: "REC-41: A", body: "**Gaps**\n- First." }];
+  const two = [...one, { url: "u2", title: "REC-42: B", body: "**Decisions**\n- Second." }];
+
+  it("replaces its own section, keeping the rest of the body", () => {
+    const before = `Head.\n\n${batchPrBody({ parent: { identifier: "P", url: "p" }, branch: "b", subPrs: one }).split("\n\n").slice(1).join("\n\n")}\n\nTail.\n\n${MARKER}`;
+    const after = withOpenItems(before, two, MARKER);
+    expect(after.startsWith("Head.")).toBe(true);
+    expect(after).toContain("REC-42: B");
+    expect(after.match(/Open from sub-tickets/g)).toHaveLength(1);
+    expect(after.endsWith(`Tail.\n\n${MARKER}`)).toBe(true);
+  });
+
+  it("adds the section before the factory's marker to a body an implement run wrote", () => {
+    const after = withOpenItems(`Implements the fix.\n\n${MARKER}`, one, MARKER);
+    expect(after).toMatch(/^Implements the fix\.\n\n<!-- open-from-sub-tickets -->[\s\S]*REC-41: A[\s\S]*\n\n<!-- oscar-factory -->$/);
+  });
+
+  it("leaves a body alone with no sub-PR to add", () => {
+    expect(withOpenItems(`Body.\n\n${MARKER}`, [], MARKER)).toBe(`Body.\n\n${MARKER}`);
   });
 });

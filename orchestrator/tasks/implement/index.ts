@@ -4,15 +4,17 @@
 // and with the findings a review handed back when that review queued the run (tasks/review/findings.ts).
 // It reviews and fixes its own work with `code-review`, and ends with commits and a PR body.
 // The tree of its prompt is in tasks/README.md.
+import { isBulkBranch } from "../../src/bulk.ts";
 import { config } from "../../src/config.ts";
 import { branchDiff } from "../../src/git.ts";
 import { lastFinishedAt, ticketRuns } from "../../src/db/index.ts";
 import { publishEvidence } from "../../src/evidence.ts";
 import { openOrFindPr, prComments, replyToThread, reviewThreads, setPrBody, viewerLogin } from "../../src/github.ts";
-import { ticketComments } from "../../src/linear.ts";
+import { ticketComments, ticketParent } from "../../src/linear.ts";
 import { linkEvidence } from "../../src/logic.ts";
 import { finish, plural, prRef, type Outcome, type Prepared, type RunContext, type Task } from "../../src/task.ts";
 import { handedOffBy } from "../../src/transitions.ts";
+import { skipReviewFrom } from "../fix-ci/gates.ts";
 import { latestReviewFindings } from "../review/findings.ts";
 import { renderFeedback } from "./feedback.ts";
 import { prBody, prTitle } from "./pr.ts";
@@ -39,6 +41,7 @@ export const implement: Task = {
   timeLimitMinutes: null,
   clock: null,
   onBulkParent: true, // fixes the PR from a bulk parent's branch into main
+  reviewsBatch: false,
   prepare,
   watch: null,
 };
@@ -70,8 +73,14 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
   // The step keeps its old id: its return is still a string (coding standards, rule 9).
   const thread = updating ? "" : await step.run("gather-findings", async () => renderThread(await ticketComments(ticket.id)));
 
+  // Whether a review run follows, for step 5: fix-ci decides the same from the same labels (its
+  // gates.ts), and reviews anyway after a run that timed out, which this run can't know yet.
+  const skipReview = await step.run("read-skip-review", async () =>
+    skipReviewFrom({ bulkParent: isBulkBranch(branch), labels: ticket.labels, parentLabels: (await ticketParent(ticket.id))?.labels ?? [], implementTimedOut: false }),
+  );
+
   return {
-    vars: promptVars({ feedback: feedback?.markdown ?? null, thread, base }),
+    vars: promptVars({ feedback: feedback?.markdown ?? null, thread, base, skipReview }),
     outputs: { prBody: PR_BODY },
     inputs: {},
     followUp: null,

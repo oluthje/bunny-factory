@@ -28,19 +28,24 @@ describe("skipReviewFrom", () => {
   const BULK = "oscar-factory:bulk";
 
   it("goes to review without the label", () => {
-    expect(skipReviewFrom({ bulkParent: false, labels: [], parentLabels: [BULK] })).toBeNull();
+    expect(skipReviewFrom({ bulkParent: false, labels: [], parentLabels: [BULK], implementTimedOut: false })).toBeNull();
   });
 
   it("skips review for a ticket with the label, with or without a parent", () => {
-    expect(skipReviewFrom({ bulkParent: false, labels: [SKIP_REVIEW_LABEL], parentLabels: [] })).toBe("ticket");
-    expect(skipReviewFrom({ bulkParent: false, labels: [SKIP_REVIEW_LABEL], parentLabels: [SKIP_REVIEW_LABEL] })).toBe("ticket");
+    expect(skipReviewFrom({ bulkParent: false, labels: [SKIP_REVIEW_LABEL], parentLabels: [], implementTimedOut: false })).toBe("ticket");
+    expect(skipReviewFrom({ bulkParent: false, labels: [SKIP_REVIEW_LABEL], parentLabels: [SKIP_REVIEW_LABEL], implementTimedOut: false })).toBe("ticket");
   });
 
   it("skips review for every sub-ticket of a parent with the label", () => {
-    expect(skipReviewFrom({ bulkParent: false, labels: [], parentLabels: [BULK, SKIP_REVIEW_LABEL] })).toBe("parent");
+    expect(skipReviewFrom({ bulkParent: false, labels: [], parentLabels: [BULK, SKIP_REVIEW_LABEL], implementTimedOut: false })).toBe("parent");
+  });
+
+  it("reviews a ticket whose last implement run timed out, whatever the label: its code-review may not have run", () => {
+    expect(skipReviewFrom({ bulkParent: false, labels: [SKIP_REVIEW_LABEL], parentLabels: [], implementTimedOut: true })).toBeNull();
+    expect(skipReviewFrom({ bulkParent: false, labels: [], parentLabels: [BULK, SKIP_REVIEW_LABEL], implementTimedOut: true })).toBeNull();
   });
 
   it("still reviews a bulk parent's own PR into main", () => {
-    expect(skipReviewFrom({ bulkParent: true, labels: [BULK, SKIP_REVIEW_LABEL], parentLabels: [] })).toBeNull();
+    expect(skipReviewFrom({ bulkParent: true, labels: [BULK, SKIP_REVIEW_LABEL], parentLabels: [], implementTimedOut: false })).toBeNull();
   });
 });

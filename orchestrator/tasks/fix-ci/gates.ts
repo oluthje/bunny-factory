@@ -27,10 +27,17 @@ export function alsoRedOnBase(failing: readonly string[], baseFailing: readonly 
 /**
  * Where `oscar-factory:skip-review` sends green CI straight to merge from, or null when the ticket
  * goes to review: the ticket's own label, or its parent's, which covers every sub-ticket. A bulk
- * parent's own PR into main is still reviewed: on the parent, the label is for its sub-tickets.
+ * parent's own PR into main is still reviewed: on the parent, the label is for its sub-tickets. So
+ * is a ticket whose last implement run hit its time limit: its own `code-review` step, the only
+ * review a skip leaves, may not have run.
  */
-export function skipReviewFrom(args: { bulkParent: boolean; labels: readonly string[]; parentLabels: readonly string[] }): "ticket" | "parent" | null {
-  if (args.bulkParent) return null;
+export function skipReviewFrom(args: {
+  bulkParent: boolean;
+  labels: readonly string[];
+  parentLabels: readonly string[];
+  implementTimedOut: boolean;
+}): "ticket" | "parent" | null {
+  if (args.bulkParent || args.implementTimedOut) return null;
   if (args.labels.includes(SKIP_REVIEW_LABEL)) return "ticket";
   return args.parentLabels.includes(SKIP_REVIEW_LABEL) ? "parent" : null;
 }
