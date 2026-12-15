@@ -72,6 +72,7 @@ Terms follow the `software-factory` skill: ticket tracker, ticket source, git ho
    - `bundle install`, `npm install` (not `npm ci`).
    - It rebuilds any database that is ahead of the code: one with a migration the branch has no file for, as on a branch behind the `main` the snapshot was migrated to. It checks api's three databases (`primary`, `events`, `queue`) and their test copies, names each one ahead and its versions in `catch-up.log`, then drops development's and builds it fresh (`db:setup db:migrate`, the CORS whitelist), and test's with `db:drop db:prepare`. A few minutes, only on runs that need it.
    - `db:migrate`, then the services.
+   - Each repo's `package-lock.json` is checked out again, since `npm install` rewrites it, so the run starts with a clean `git status`.
 5. Fly starts `claude -p …` in a background Daytona session.
 6. Fly polls Daytona every 30–60 seconds until the session exits or the hard timeout passes.
 7. Fly collects artifacts. This happens on success, failure and timeout:
