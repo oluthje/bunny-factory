@@ -23,7 +23,7 @@ import { applyLabels, downloadUpload, ticketParent } from "../linear.ts";
 import { linearUploadUrls, localizeUploads, MAX_UPLOAD_BYTES, uploadPath } from "../linear-uploads.ts";
 import { mayStartRuns, parseChangedRepos, sandboxName, shQuote, type Ticket } from "../logic.ts";
 import { buildPrompt, SETTINGS_FILE, SKILLS_DIR, TASKS_DIR } from "../prompt.ts";
-import { ARTIFACTS, EVIDENCE_DIR, HOME, RUN_DIR } from "../runner-paths.ts";
+import { ARTIFACTS, DEADLINE, EVIDENCE_DIR, HOME, RUN_DIR } from "../runner-paths.ts";
 import {
   deleteSandbox,
   download,
@@ -341,12 +341,13 @@ export const runTicket = inngest.createFunction(
         );
       }
 
-      // 5. Claude, headless, in the background, with the Playwright browser if the task gets one.
+      // 5. Claude, headless, in the background, with the Playwright browser if the task gets one. The
+      // deadline is written first, so the agent can read the minutes left (it has no clock of its own).
       const mcp = settings.browser ? `--mcp-config ${RUN_DIR}/mcp.json ` : "";
       const claude = await step.run("start-claude", async () =>
         startWatched(
           "claude",
-          `cd ~/bunny && claude -p --dangerously-skip-permissions ${mcp}--output-format stream-json --verbose < ${RUN_DIR}/prompt.md > ${ARTIFACTS}/claude.jsonl 2> ${ARTIFACTS}/claude.stderr`,
+          `echo $(( $(date -u +%s) + ${timeLimitMinutes * 60} )) > ${DEADLINE} && cd ~/bunny && claude -p --dangerously-skip-permissions ${mcp}--output-format stream-json --verbose < ${RUN_DIR}/prompt.md > ${ARTIFACTS}/claude.jsonl 2> ${ARTIFACTS}/claude.stderr`,
         ),
       );
 

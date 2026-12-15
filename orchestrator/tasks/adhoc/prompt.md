@@ -17,7 +17,7 @@ Every open Bug ticket in the team, and those done in the last 60 days: {{knownCo
 - Every repo is under `~/bunny`, at `origin/{{base}}`, detached, and the stack runs that code. Nothing you commit leaves the runner.
 - Evidence directory: `{{evidenceDir}}`
 - Report path: `{{reportPath}}`
-- Time limit: {{timeLimitMinutes}} minutes, from when you start. Leave 5 for the report. You have no sense of elapsed time, so read the clock: first thing, run `date -u +%s` and write the deadline (that plus {{timeLimitMinutes}} × 60) to `~/run/deadline`; now and then, run `echo $(( ($(cat ~/run/deadline) - $(date -u +%s)) / 60 ))` for the minutes left. Stop for the report when 5 or fewer are left, and say in it what you didn't get to.
+- Time limit: {{timeLimitMinutes}} minutes, from when you start. Leave 5 for the report. Read the clock as `factory-rules` says now and then. Stop for the report when 5 or fewer are left, and say in it what you didn't get to.
 
 ## Steps
 

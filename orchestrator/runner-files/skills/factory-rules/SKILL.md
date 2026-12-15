@@ -11,7 +11,9 @@ The ticket in the prompt is the spec. A skill that looks for a spec or an issue 
 
 ## Time budget
 
-The run stops at the prompt's time limit, finished or not. When a skill asks for the full test suite, run the spec files covering every file you changed, plus typechecking, and note the substitution as a decision. (The full `api` suite takes about 45 minutes.)
+The run stops at the prompt's time limit, finished or not. You have no sense of elapsed time, so read the clock: `echo $(( ($(cat ~/run/deadline) - $(date -u +%s)) / 60 ))` prints the minutes left. Read it before cutting a step for time; a step is cut only when the clock says it won't fit.
+
+When a skill asks for the full test suite, run the spec files covering every file you changed, plus typechecking, and note the substitution as a decision. (The full `api` suite takes about 45 minutes.)
 
 ## Fixed point
 
