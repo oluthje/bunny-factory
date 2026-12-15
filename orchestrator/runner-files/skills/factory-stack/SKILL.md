@@ -34,7 +34,9 @@ Run only the spec files you wrote or changed, plus the specs of the files you ch
 
 ## Migrations
 
-Create a migration with `bunny-stack run api bin/rails generate migration <Name>`, so its version is the current time. Never type a version yourself, rounded or invented: other runs are writing migrations for related tickets at the same time, their branches are merged together, and Rails refuses two migrations with the same version.
+Create a migration with `bunny-stack run api bin/rails generate migration <Name> --database=primary`, so it lands in `db/migrate/primary/` (the api has one migrations folder per database) and its version is the current time. Never type a version yourself, rounded or invented: other runs are writing migrations for related tickets at the same time, their branches are merged together, and Rails refuses two migrations with the same version.
+
+Run `bunny-stack run api bin/rails db:migrate` while no specs are running: specs running across a migration fail with `PreparedStatementCacheExpired`. It rewrites `db/schema.rb` from the runner's database, which has drifted from the repo's, so the diff holds changes that aren't yours. Note your migration's lines and the new version, `git checkout db/schema.rb`, and add just those back.
 
 ## Browser
 

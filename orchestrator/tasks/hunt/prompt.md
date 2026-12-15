@@ -35,7 +35,7 @@ Also out of reach here: gateway declines, retries and dunning (DemoPay always su
 - Every repo is under `~/bunny`, at `origin/{{base}}`, detached, and the stack runs that code. Nothing you commit leaves the runner.
 - Evidence directory: `{{evidenceDir}}`
 - Findings path: `{{findingsPath}}`
-- Time limit: {{timeLimitMinutes}} minutes, from when you start. Leave 10 for the findings. A flow you don't reach is reported as not reached. You have no sense of elapsed time, so read the clock: first thing, run `date -u +%s` and write the deadline (that plus {{timeLimitMinutes}} × 60) to `~/run/deadline`; before each flow, run `echo $(( ($(cat ~/run/deadline) - $(date -u +%s)) / 60 ))` for the minutes left. Start a flow while more than 10 are left; stop for the findings when 10 or fewer are.
+- Time limit: {{timeLimitMinutes}} minutes, from when you start. Leave 10 for the findings. A flow you don't reach is reported as not reached. Read the clock as `factory-rules` says before each flow. Start a flow while more than 10 are left; stop for the findings when 10 or fewer are.
 
 ## Steps
 
