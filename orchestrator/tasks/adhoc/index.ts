@@ -23,6 +23,7 @@ export const adhoc: Task = {
   timeLimitMinutes: 45,
   clock: null,
   onBulkParent: false,
+  reviewsBatch: false,
   prepare,
   watch: null,
 };

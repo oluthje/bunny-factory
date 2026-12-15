@@ -38,6 +38,7 @@ export const hunt: Task = {
   timeLimitMinutes: 60,
   clock: null,
   onBulkParent: false,
+  reviewsBatch: false,
   prepare,
   watch: null,
 };

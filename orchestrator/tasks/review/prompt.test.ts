@@ -41,3 +41,24 @@ describe("review's prompt", () => {
     expect(prompt).toContain("## Spec: PASS | CHANGES REQUESTED");
   });
 });
+
+describe("review's prompt on a bulk parent", () => {
+  const batch = [
+    { identifier: "REC-41", title: "Count drafts", url: "https://linear.app/x/REC-41", description: "Drafts count toward the total.", state: "done" as const },
+    { identifier: "REC-42", title: "Dropped", url: "https://linear.app/x/REC-42", description: "Never mind.", state: "cancelled" as const },
+  ];
+
+  it("adds the batch: the parent as the spec, the sub-tickets checked against it and each other", () => {
+    const prompt = renderPrompt("review", promptVars(null, batch));
+    expect(prompt).toContain("## The batch");
+    expect(prompt).toContain("The parent ticket above is the spec");
+    expect(prompt).toContain("the sub-tickets against each other");
+    expect(prompt).toContain("### [REC-41](https://linear.app/x/REC-41): Count drafts");
+    expect(prompt).toContain("Drafts count toward the total.");
+    expect(prompt).not.toContain("REC-42");
+  });
+
+  it("adds nothing for a ticket that isn't a bulk parent", () => {
+    expect(render()).not.toContain("## The batch");
+  });
+});

@@ -32,6 +32,7 @@ export const qa: Task = {
   timeLimitMinutes: QA_TIME_LIMIT_MINUTES,
   clock: null,
   onBulkParent: false,
+  reviewsBatch: false,
   prepare,
   watch: null,
 };

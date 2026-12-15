@@ -101,6 +101,21 @@ export async function latestPr(
   return { url: pr.html_url, state: pr.state === "open" ? "open" : pr.merged_at ? "merged" : "closed", draft: pr.draft, headSha: pr.head.sha };
 }
 
+/**
+ * The PRs merged into `base`, oldest merge first, with their bodies: a bulk branch's sub-PRs, for
+ * the batch's PR body and for when the batch last changed. The newest 100 closed PRs into it.
+ */
+export async function mergedPrsInto(repo: string, base: string): Promise<{ url: string; title: string; body: string; mergedAt: string }[]> {
+  const prs = await gh<{ html_url: string; title: string; body: string | null; merged_at: string | null }[]>(
+    "GET",
+    `/repos/${config.githubOwner}/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100&base=${encodeURIComponent(base)}`,
+  );
+  return prs
+    .filter((pr) => pr.merged_at)
+    .map((pr) => ({ url: pr.html_url, title: pr.title, body: pr.body ?? "", mergedAt: pr.merged_at! }))
+    .sort((a, b) => a.mergedAt.localeCompare(b.mergedAt));
+}
+
 /** The open PR for the branch, or null. */
 export async function findOpenPr(repo: string, branch: string): Promise<string | null> {
   const owner = config.githubOwner;

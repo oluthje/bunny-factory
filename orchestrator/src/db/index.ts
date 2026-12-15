@@ -71,6 +71,28 @@ export function countRunsSince(ticketId: string, task: string, since: string): n
   );
 }
 
+/** How many runs of `task` the ticket has had that started after `since` (an ISO time). A cancelled run doesn't count, as in `countRuns`. */
+export function countRunsAfter(ticketId: string, task: string, since: string): number {
+  return (
+    db.select({ n: count() }).from(runs)
+      .where(and(eq(runs.ticketId, ticketId), eq(runs.task, task), ne(runs.status, "cancelled"), gt(runs.createdAt, since)))
+      .get()?.n ?? 0
+  );
+}
+
+/**
+ * Whether the ticket's latest run of `task` that handed it to `next` hit its time limit: Claude
+ * never exited, so `claudeExitCode` stayed null. A run that handed off got as far as Claude, so a
+ * null there is a timeout, not a run that stopped before any runner. False when there's no such run.
+ */
+export function handOffTimedOut(ticketId: string, task: string, next: string): boolean {
+  const last = db.select({ exit: runs.claudeExitCode }).from(runs)
+    .where(and(eq(runs.ticketId, ticketId), eq(runs.task, task), eq(runs.next, next)))
+    .orderBy(desc(runs.createdAt))
+    .get();
+  return last !== undefined && last.exit === null;
+}
+
 /** The ticket's runs, oldest first, as `handedOffBy` (transitions.ts) reads them. */
 export function ticketRuns(ticketId: string): PastRun[] {
   return db.select({ task: runs.task, status: runs.status, next: runs.next }).from(runs)

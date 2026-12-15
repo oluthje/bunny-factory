@@ -23,6 +23,7 @@ export const refactorScan: Task = {
   timeLimitMinutes: 40,
   clock: { cron: config.refactorScanCron, ticket: clockTicket },
   onBulkParent: false,
+  reviewsBatch: false,
   prepare,
   watch: null,
 };

@@ -6,9 +6,36 @@ import { artifact } from "../../src/runner-paths.ts";
 /** Where the agent writes its review. */
 export const REVIEW = artifact("review.md");
 
-/** `prBody` is the open PR's body, or null with none: context next to the ticket, which stays the spec. */
-export function promptVars(prBody: string | null): Record<string, string> {
+/** A sub-ticket of a bulk parent, for a review of the whole batch. */
+export type BatchTicket = { identifier: string; title: string; url: string; description: string; state: "open" | "done" | "cancelled" };
+
+/**
+ * The batch section, for a review on a bulk parent: what the batch is, how to read the sub-tickets
+ * against the parent, and each sub-ticket's spec. Empty for any other ticket (`batch` null).
+ */
+export function batchContext(batch: readonly BatchTicket[] | null): string {
+  if (!batch) return "";
+  const tickets = batch
+    .filter((t) => t.state !== "cancelled")
+    .map((t) => `### [${t.identifier}](${t.url}): ${t.title}\n\n<sub-ticket>\n${t.description.trim() || "_No description._"}\n</sub-ticket>`);
+  return [
+    "## The batch",
+    "This ticket is a bulk parent: the branch is its batch, each sub-ticket below squashed into it with no review of its own. Review the whole batch. The parent ticket above is the spec; the sub-tickets are how it was split, written together before any was built. As well as the code, check:",
+    "- each sub-ticket, and each Decision and Gap under **Open from sub-tickets** in the PR body, against the parent. A sub-ticket that contradicts the parent is a Spec finding, even where its code meets the sub-ticket.",
+    "- the sub-tickets against each other where they touch the same code: a shared rule one added that another's callers miss, or two copies of one rule.",
+    "- each Decision that changes what a user sees today, such as which records now count. Leave it as a **Decision needed:** finding unless the parent settles it.",
+    "Your findings go to an implement run on the batch, then a second review; after that, the batch waits on Oscar's review. It doesn't go to merge.",
+    ...tickets,
+  ].join("\n\n");
+}
+
+/**
+ * `prBody` is the open PR's body, or null with none: context next to the ticket, which stays the
+ * spec. `batch` is the sub-tickets when the ticket is a bulk parent, or null.
+ */
+export function promptVars(prBody: string | null, batch: readonly BatchTicket[] | null = null): Record<string, string> {
   return {
+    batch: batchContext(batch),
     reviewPath: REVIEW,
     prContext: prBody?.trim()
       ? `## The PR body\n\nContext, not the spec: the implementer's account of the PR, with its Decisions and Gaps. Check what it claims against the code. A Decision recording that Oscar asked for a change that departs from the ticket is not a spec failure: judge that part against the request.\n\n<pr-body>\n${prBody.replaceAll(GITHUB_MARKER, "").trim()}\n</pr-body>`

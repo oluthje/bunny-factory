@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { factory, findingsComment as findings, oscar, renderPrompt } from "../../test/fixtures.ts";
-import { promptVars, renderThread } from "./prompt.ts";
+import { promptVars, renderThread, reviewNext } from "./prompt.ts";
 
-const render = (feedback: string | null = null, thread = "") => renderPrompt("implement", promptVars({ feedback, thread, base: "main" }));
+const render = (feedback: string | null = null, thread = "") => renderPrompt("implement", promptVars({ feedback, thread, base: "main", skipReview: null }));
 
 describe("implement's prompt", () => {
   it("renders both modes with no placeholder left", () => {
@@ -78,5 +78,23 @@ describe("renderThread", () => {
 
   it("has no comments section when Oscar hasn't commented", () => {
     expect(renderThread([findings("## Verdict: easy-call", "2026-11-18T11:00:00Z")])).not.toContain("## Oscar's comments");
+  });
+});
+
+describe("reviewNext", () => {
+  it("promises a review run when nothing skips it", () => {
+    expect(reviewNext(null)).toContain("the factory starts a separate `review` run");
+  });
+
+  it("says no review run follows when skip-review is on, and where", () => {
+    expect(reviewNext("parent")).toContain("No `review` run follows: `oscar-factory:skip-review` is on its parent");
+    expect(reviewNext("ticket")).toContain("is on the ticket");
+    expect(reviewNext("ticket")).not.toContain("starts a separate");
+  });
+
+  it("fills step 5 of the prompt", () => {
+    const text = renderPrompt("implement", promptVars({ feedback: null, thread: "", base: "main", skipReview: "parent" }));
+    expect(text).toContain("No `review` run follows");
+    expect(text).not.toContain("{{reviewNext}}");
   });
 });

@@ -34,12 +34,24 @@ export function renderThread(comments: readonly TicketComment[]): string {
 }
 
 /**
- * `feedback` is null when the run creates (no branch on GitHub yet), or the rendered feedback
- * section when it builds on the ticket's existing branch. `thread` is `renderThread`'s output, for a create.
+ * What reviews the PR after this run, for step 5. `skipReview` is where `oscar-factory:skip-review`
+ * applies from (tasks/fix-ci/gates.ts `skipReviewFrom`), or null when a review run follows.
  */
-export function promptVars(args: { feedback: string | null; thread: string; base: string }): Record<string, string> {
-  const { feedback, thread, base } = args;
+export function reviewNext(skipReview: "ticket" | "parent" | null): string {
+  if (!skipReview) return "After this run, the factory starts a separate `review` run, which fixes what it's sure of and comments on the rest.";
+  const where = skipReview === "ticket" ? "the ticket" : "its parent";
+  return `No \`review\` run follows: \`oscar-factory:skip-review\` is on ${where}, so once CI is green the PR merges. This step is the only review it gets, so finish it before the time limit; if the run times out, the factory sends the PR to review instead. Record every finding you leave under Gaps, not only in Run notes: Oscar reads Gaps.`;
+}
+
+/**
+ * `feedback` is null when the run creates (no branch on GitHub yet), or the rendered feedback
+ * section when it builds on the ticket's existing branch. `thread` is `renderThread`'s output, for a
+ * create. `skipReview` is as `reviewNext` takes it.
+ */
+export function promptVars(args: { feedback: string | null; thread: string; base: string; skipReview: "ticket" | "parent" | null }): Record<string, string> {
+  const { feedback, thread, base, skipReview } = args;
   return {
+    reviewNext: reviewNext(skipReview),
     prBodyPath: PR_BODY,
     thread,
     mode: feedback !== null ? "update" : "create",

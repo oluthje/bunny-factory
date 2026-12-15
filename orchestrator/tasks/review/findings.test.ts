@@ -8,17 +8,26 @@ const comment = (body: string, createdAt = "2026-11-28T10:00:00Z") => ({ body, c
 
 describe("reviewHandOff", () => {
   it("hands findings back to implement when Oscar, not review, queued the latest implement run", () => {
-    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: null })).toBe("implement");
-    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "explore" })).toBe("implement");
+    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: null, bulkParent: false, queuedBy: null })).toBe("implement");
+    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "explore", bulkParent: false, queuedBy: null })).toBe("implement");
   });
 
   it("goes on to merge after review's round, or with no findings left", () => {
-    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "review" })).toBe("merge");
-    expect(reviewHandOff({ posted: true, findings: 0, implementQueuedBy: null })).toBe("merge");
+    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "review", bulkParent: false, queuedBy: "fix-ci" })).toBe("merge");
+    expect(reviewHandOff({ posted: true, findings: 0, implementQueuedBy: null, bulkParent: false, queuedBy: null })).toBe("merge");
+  });
+
+  it("ends a batch's review on Oscar's review, never merge, which doesn't run on a bulk parent", () => {
+    expect(reviewHandOff({ posted: true, findings: 0, implementQueuedBy: null, bulkParent: true, queuedBy: null })).toBe("human-review");
+    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "review", bulkParent: true, queuedBy: "fix-ci" })).toBe("human-review");
+  });
+
+  it("starts a new round on a batch review the sweep queued, though review queued the last implement run", () => {
+    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "review", bulkParent: true, queuedBy: null })).toBe("implement");
   });
 
   it("waits on Oscar with no PR to post on", () => {
-    expect(reviewHandOff({ posted: false, findings: 2, implementQueuedBy: null })).toBe("human");
+    expect(reviewHandOff({ posted: false, findings: 2, implementQueuedBy: null, bulkParent: false, queuedBy: null })).toBe("human");
   });
 });
 

@@ -32,6 +32,9 @@ import { finished, nextTask, requeued, type RunEnd } from "./transitions.ts";
  * - `clock`: the task's clock trigger, or null when only a label starts it.
  * - `onBulkParent`: whether it may run on a bulk parent (src/bulk.ts), whose runs work on the bulk
  *   branch itself. A parent is a container for its sub-tickets: only fixing its PR into main runs there.
+ * - `reviewsBatch`: whether the bulk-batches sweep (sweeps/bulk-batches.ts) queues it on a bulk
+ *   parent to review the whole batch, once every sub-ticket is closed and a sub-PR merged since its
+ *   last run there. Exactly one task does, and it runs on bulk parents.
  * - `prepare`: before the runner exists, gathers the task's inputs; returns what the run needs, or
  *   a `Stop` to end the run there, with no runner.
  * - `watch`: what the task does when a sub-ticket of a ticket with its flag label changes, or null.
@@ -46,6 +49,7 @@ export type Task = {
   timeLimitMinutes: number | null;
   clock: Clock | null;
   onBulkParent: boolean;
+  reviewsBatch: boolean;
   prepare: (ctx: RunContext) => Promise<Prepared | Stop>;
   watch: Watch | null;
 };

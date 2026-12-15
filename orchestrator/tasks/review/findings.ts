@@ -18,10 +18,22 @@ const TITLE = "Findings for implement";
  * Oscar. With findings left, it hands them to implement, once a round: when review's own findings
  * queued the latest implement run, the ticket goes on to merge, which weighs what's left. With
  * none left, straight to merge.
+ *
+ * A bulk parent's review is of the whole batch, and merge never runs there: it ends waiting on
+ * Oscar's review of the batch instead. A batch review the bulk-batches sweep queued (`queuedBy`
+ * null: no run handed it off) starts a new round, since sub-PRs merged since the last one.
  */
-export function reviewHandOff(args: { posted: boolean; findings: number; implementQueuedBy: string | null }): Next {
+export function reviewHandOff(args: {
+  posted: boolean;
+  findings: number;
+  implementQueuedBy: string | null;
+  bulkParent: boolean;
+  queuedBy: string | null;
+}): Next {
   if (!args.posted) return "human";
-  return args.findings > 0 && args.implementQueuedBy !== "review" ? "implement" : "merge";
+  const newRound = args.bulkParent && args.queuedBy === null;
+  if (args.findings > 0 && (newRound || args.implementQueuedBy !== "review")) return "implement";
+  return args.bulkParent ? "human-review" : "merge";
 }
 
 const axisName = (f: Finding) => (f.axis === "spec" ? "Spec" : "Standards");
