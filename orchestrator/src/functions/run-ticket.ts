@@ -305,7 +305,8 @@ export const runTicket = inngest.createFunction(
         deleteRunInputs(runId);
       });
 
-      // 4. Catch-up: gems, npm, migrations, then the stack, for a task that uses it. Runs in the
+      // 4. Catch-up: gems, npm, migrations, then the stack, for a task that uses it. Last, it puts back
+      // the package-lock.json files npm rewrote, so every repo starts with a clean `git status`. Runs in the
       // background and is waited for. Inngest replays this function for every step, so wall-clock
       // times are taken inside steps. Flipping a task's `stack` changes its steps: deploy that with
       // none of its runs in flight (coding standards, rule 9).
@@ -314,7 +315,7 @@ export const runTicket = inngest.createFunction(
           startedAt: Date.now(),
           cmdId: await startWatched(
             "catch-up",
-            `set -o pipefail; { bunny-stack up && bunny-stack run api env RAILS_ENV=test bin/rails db:prepare && bunny-stack smoke; } > ${ARTIFACTS}/catch-up.log 2>&1`,
+            `set -o pipefail; { bunny-stack up && bunny-stack run api env RAILS_ENV=test bin/rails db:prepare && bunny-stack smoke && for r in ${config.repos.join(" ")}; do git -C ~/bunny/$r checkout -q -- package-lock.json 2>/dev/null || true; done; } > ${ARTIFACTS}/catch-up.log 2>&1`,
           ),
         }));
         const catchUpExit = await waitForExit("catch-up", catchUp.cmdId, CATCH_UP_SECONDS);
