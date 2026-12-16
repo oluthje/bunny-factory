@@ -93,7 +93,19 @@ describe("onlyReviewBlocks", () => {
 describe("bulkBlockers", () => {
   const BULK = "factory/bulk/REC-40";
   const bulkPr = (over: Partial<PrState> = {}) => ({ repo: over.repo ?? "app", state: state({ base: BULK, ...over }), judgedSha: "abc" });
-  const checkBulk = (prs: ReturnType<typeof bulkPr>[], labels: string[] = ["Bug"], base = BULK) => bulkBlockers({ prs, labels, base });
+  const checkBulk = (prs: ReturnType<typeof bulkPr>[], labels: string[] = ["Bug"], base = BULK, review: Record<string, string> | null = null) =>
+    bulkBlockers({ prs, labels, base, review });
+
+  it("holds back a ticket whose last review, since its last implement run, still asks for changes", () => {
+    expect(checkBulk([bulkPr()], ["Bug"], BULK, { standards: "PASS", spec: "CHANGES REQUESTED" })).toEqual([
+      "The last review still asks for changes (Spec: CHANGES REQUESTED), and no implement run has answered it since. Queue `oscar-factory:implement`, or merge the PR yourself.",
+    ]);
+  });
+
+  it("clears a ticket whose last review passed, or that had none since implement (`oscar-factory:skip-review`)", () => {
+    expect(checkBulk([bulkPr()], ["Bug"], BULK, { standards: "PASS", spec: "PASS" })).toEqual([]);
+    expect(checkBulk([bulkPr()], ["Bug"], BULK, null)).toEqual([]);
+  });
 
   it("clears open, ready, clean PRs into the bulk branch, with no CI to wait for", () => {
     expect(checkBulk([bulkPr(), bulkPr({ repo: "api" })])).toEqual([]);

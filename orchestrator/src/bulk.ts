@@ -94,8 +94,40 @@ export function batchStep(args: {
   return review === "done" && pr.draft ? "mark-ready" : "wait";
 }
 
-/** A sub-ticket's PR merged into the bulk branch, as the batch's PR body reads it. */
-export type SubPr = { url: string; title: string; body: string };
+/**
+ * A sub-ticket's PR merged into the bulk branch, as the batch's PR body reads it. `review` is the
+ * body of the latest factory review posted on it, or null (or left out) when it had none.
+ */
+export type SubPr = { url: string; title: string; body: string; review?: string | null };
+
+/**
+ * What a sub-PR's factory review left open: under each of its verdict headings (`## Standards:` and
+ * `## Spec:`, the shape tasks/review/prompt.md asks for), the findings after the one line of
+ * reasoning, with the verdicts. Its `### <repo>` headings become bold lines, to sit under the
+ * sub-PR's own heading. Empty when it left nothing, or there's no such review.
+ */
+export function leftByReview(review: string | null | undefined): string {
+  if (!review) return "";
+  const lines = review.split("\n");
+  const axes: { name: string; verdict: string; rest: string }[] = [];
+  for (const name of ["Standards", "Spec"]) {
+    const at = lines.findIndex((l) => l.startsWith(`## ${name}:`));
+    if (at === -1) continue;
+    const end = lines.findIndex((l, i) => i > at && /^## /.test(l));
+    const section = lines.slice(at + 1, end === -1 ? undefined : end);
+    const reasoning = section.findIndex((l) => l.trim());
+    const rest = section
+      .slice(reasoning + 1)
+      .map((l) => l.replace(/^###\s+(.+?)\s*$/, "**$1**"))
+      .join("\n")
+      .trim();
+    axes.push({ name, verdict: lines[at]!.slice(`## ${name}:`.length).trim(), rest: reasoning === -1 ? "" : rest });
+  }
+  const left = axes.filter((a) => a.rest && a.rest !== "None.");
+  if (!left.length) return "";
+  const verdicts = axes.map((a) => `${a.name}: ${a.verdict}`).join(" · ");
+  return [`**Left by the last factory review** (${verdicts})`, ...left.map((a) => `_${a.name}_\n\n${a.rest}`)].join("\n\n");
+}
 
 /**
  * The lists a sub-PR's body ends its Summary with (tasks/implement/pr-guide.md): `Decisions` and
@@ -135,18 +167,20 @@ const OPEN_START = "<!-- open-from-sub-tickets -->";
 const OPEN_END = "<!-- /open-from-sub-tickets -->";
 
 /**
- * Each merged sub-PR's Decisions and Gaps, copied verbatim under its title, between markers so the
- * sweep can replace it later: with per-PR review skipped, nothing else reads them before Oscar
- * reviews the batch. Empty with no sub-PR.
+ * Each merged sub-PR's Decisions and Gaps, copied verbatim under its title, and what its last
+ * factory review left open (`leftByReview`), between markers so the sweep can replace it later:
+ * nothing else reads them between the sub-PR's merge and the batch's review. Empty with no sub-PR.
  */
 export function openItemsSection(subPrs: readonly SubPr[]): string {
   if (!subPrs.length) return "";
   const sections = subPrs.map((pr) => {
     const { decisions, gaps } = openItems(pr.body);
-    const parts = [decisions ? `**Decisions**\n${decisions}` : null, gaps ? `**Gaps**\n${gaps}` : null].filter((p) => p !== null);
+    const left = leftByReview(pr.review);
+    const parts = [decisions ? `**Decisions**\n${decisions}` : null, gaps ? `**Gaps**\n${gaps}` : null, left || null].filter((p) => p !== null);
     return `### [${pr.title}](${pr.url})\n\n${parts.length ? parts.join("\n\n") : "No decisions or gaps recorded."}`;
   });
-  const intro = "## Open from sub-tickets\n\nWhat each sub-ticket's run decided with no one to ask, and what it couldn't do, copied from its PR. Nothing reviewed these when the sub-PRs merged.";
+  const intro =
+    "## Open from sub-tickets\n\nWhat each sub-ticket's run decided with no one to ask, and what it couldn't do, copied from its PR, with any findings its last factory review left open. Nothing confirmed these were settled when the sub-PRs merged.";
   let inner = [intro, ...sections].join("\n\n");
   if (inner.length > SECTION_LIMIT) inner = `${inner.slice(0, SECTION_LIMIT)}\n\n_Cut off at GitHub's size limit: read the rest on the sub-PRs._`;
   return `${OPEN_START}\n${inner}\n${OPEN_END}`;

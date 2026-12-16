@@ -22,7 +22,7 @@ export type Feedback = {
 };
 
 const REVIEW_FINDINGS_INTRO =
-  "What the factory's review run left on the PR, after fixing what it was sure of: smells and judgement calls too. Make each change, or decline it with a reason and record that as a decision; the next review reads the PR body's Decisions. Review's **Decision needed:** questions are Oscar's to answer and aren't here. This is the review's one round: after it, a review goes on to merge.";
+  "What the factory's review run left on the PR, after fixing what it was sure of: smells and judgement calls too. Make each change, or decline it with a reason and record that as a decision; the next review reads the PR body's Decisions. Review's **Decision needed:** questions are Oscar's to answer and aren't here. A review after this round hands its findings back again only while it still says CHANGES REQUESTED, up to a few rounds; then it goes on to merge, or into a bulk branch, to Oscar.";
 
 const newerThan = (since: string | null) => (c: { createdAt: string }) => since === null || c.createdAt > since;
 

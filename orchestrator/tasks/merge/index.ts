@@ -15,7 +15,7 @@ import { CI_WAIT_MINUTES, waitForCi } from "../../src/ci-wait.ts";
 import { config } from "../../src/config.ts";
 import { commentOnPr, commitChecks, deleteBranch, filesUnder, getPrBody, mergePr, type MergeMethod, prAddedFiles, prComments, prReviews, prState, reviewThreads } from "../../src/github.ts";
 import { NO_AUTO_MERGE_LABEL } from "../../src/labels.ts";
-import { countRunsSince } from "../../src/db/index.ts";
+import { countRunsSince, latestRunSince } from "../../src/db/index.ts";
 import { blockedTickets, closeTicket, comment, ticketComments, ticketLabels } from "../../src/linear.ts";
 import { linearComment, nowUnblocked } from "../../src/logic.ts";
 import { finish, passResult, type Outcome, type Prepared, type RunContext, type Step, type Stop, type Task } from "../../src/task.ts";
@@ -244,7 +244,8 @@ async function mergeInOrder(args: {
 
 /**
  * Into a bulk branch: no CI runs there and no agent judges, so the orchestrator's checks are the
- * whole gate (`bulkBlockers`, then `migrationClashes`), on the heads the run started on. Then a
+ * whole gate (`bulkBlockers`, then `migrationClashes`), on the heads the run started on, with the
+ * last review's verdict standing in for the agent's. Then a
  * squash merge per PR, live whatever `FACTORY_MERGE_DRY_RUN` says, and the sub-ticket is done: the
  * parent's PR into main is where Oscar reads it. Done frees each ticket it blocked whose blockers
  * are now all closed. Ends the run before any runner, with a `Stop`.
@@ -264,7 +265,8 @@ async function mergeIntoBulk(args: {
     const prs = await Promise.all(prRepos.map(async (repo) => ({ repo, state: await prState(openPrs[repo]!), judgedSha: heads[repo]! })));
     const staleness = stale(prs);
     return {
-      blockers: bulkBlockers({ base, labels: await ticketLabels(ticket.id), prs }),
+      // The last review since the last implement run: one still asking for changes holds the merge.
+      blockers: bulkBlockers({ base, labels: await ticketLabels(ticket.id), prs, review: latestRunSince(ticket.id, "review", "implement")?.reviewVerdict ?? null }),
       stale: staleness.length ? staleEnd(ticket.id, staleness, base) : null,
     };
   });

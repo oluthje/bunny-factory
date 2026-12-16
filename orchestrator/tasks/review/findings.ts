@@ -5,7 +5,7 @@
 import type { TicketComment } from "../../src/comments.ts";
 import { hasCommentTag } from "../../src/logic.ts";
 import { collapsed } from "../../src/questions.ts";
-import type { Next } from "../../src/transitions.ts";
+import type { Next, PastRun } from "../../src/transitions.ts";
 import type { Finding } from "./review.ts";
 
 /** The tag on the comment that hands a review's findings to implement: how implement finds it. */
@@ -14,10 +14,18 @@ export const REVIEW_FINDINGS_TAG = "review findings";
 const TITLE = "Findings for implement";
 
 /**
+ * The most implement runs review hands its findings to in a row. The first goes whatever the
+ * verdict; each after it only while the review still says CHANGES REQUESTED.
+ */
+export const REVIEW_ROUNDS = 3;
+
+/**
  * Where a review hands the ticket. With no PR it posted on, nothing can merge, and it waits on
- * Oscar. With findings left, it hands them to implement, once a round: when review's own findings
- * queued the latest implement run, the ticket goes on to merge, which weighs what's left. With
- * none left, straight to merge.
+ * Oscar. With findings left, the first round goes to implement whatever the verdict (`rounds`: the
+ * implement runs review queued in a row, `reviewRounds`). After that, findings go back only while
+ * the review still asks for changes, up to REVIEW_ROUNDS; then, or with nothing left, on to merge.
+ * Into main, merge's agent weighs what's left. Into a bulk branch (`intoBulk`) no agent judges the
+ * merge, so a review still asking for changes waits on Oscar instead of merging past them.
  *
  * A bulk parent's review is of the whole batch, and merge never runs there: it ends waiting on
  * Oscar's review of the batch instead. A batch review the bulk-batches sweep queued (`queuedBy`
@@ -26,14 +34,36 @@ const TITLE = "Findings for implement";
 export function reviewHandOff(args: {
   posted: boolean;
   findings: number;
-  implementQueuedBy: string | null;
+  changesRequested: boolean;
+  rounds: number;
+  intoBulk: boolean;
   bulkParent: boolean;
   queuedBy: string | null;
 }): Next {
   if (!args.posted) return "human";
-  const newRound = args.bulkParent && args.queuedBy === null;
-  if (args.findings > 0 && (newRound || args.implementQueuedBy !== "review")) return "implement";
-  return args.bulkParent ? "human-review" : "merge";
+  if (args.bulkParent) {
+    const newRound = args.queuedBy === null || args.rounds === 0;
+    return args.findings > 0 && newRound ? "implement" : "human-review";
+  }
+  const again = args.changesRequested && args.rounds < REVIEW_ROUNDS;
+  if (args.findings > 0 && (args.rounds === 0 || again)) return "implement";
+  return args.changesRequested && args.intoBulk ? "human" : "merge";
+}
+
+/**
+ * The implement runs review queued in a row: the latest implement run and those before it, back
+ * to one something else queued (Oscar, explore). `runs` are the ticket's runs, oldest first;
+ * cancelled ones are skipped, as `handedOffBy` skips them.
+ */
+export function reviewRounds(runs: readonly PastRun[]): number {
+  const counted = runs.filter((r) => r.status !== "cancelled");
+  let rounds = 0;
+  counted.forEach((r, i) => {
+    if (r.task !== "implement") return;
+    const before = counted[i - 1];
+    rounds = before?.task === "review" && before.next === "implement" ? rounds + 1 : 0;
+  });
+  return rounds;
 }
 
 const axisName = (f: Finding) => (f.axis === "spec" ? "Spec" : "Standards");

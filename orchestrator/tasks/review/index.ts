@@ -1,10 +1,12 @@
 // `review` checks out the ticket's branch, fixes what it's sure of and commits that, and ends with a
 // review file; the factory pushes the fixes, posts the rest as a GitHub review and marks the PRs
 // ready. It runs specs, so it gets `factory-stack`, but no browser or evidence. A review that
-// reached a PR and left findings, smells included, hands them to implement once a round
-// (findings.ts), and implement's next run acts on them; otherwise it hands off to merge, whatever
-// its verdict: merge weighs the findings itself. On a bulk parent it reviews the whole batch, with
-// the sub-tickets as the rest of the spec, and ends on Oscar's review instead of merge; the
+// reached a PR and left findings, smells included, hands them to implement (findings.ts): the
+// first round whatever its verdict, and again while it still says CHANGES REQUESTED, up to
+// REVIEW_ROUNDS. Otherwise it hands off to merge, whose agent weighs what's left; into a bulk
+// branch, where no agent judges the merge, a review still asking for changes waits on Oscar. On
+// a bulk parent it reviews the whole batch, with the sub-tickets as the rest of the spec, and ends
+// on Oscar's review instead of merge; the
 // bulk-batches sweep (src/sweeps/bulk-batches.ts) queues it there once every sub-ticket is closed. The tree of its prompt is in tasks/README.md.
 import { isBulkBranch } from "../../src/bulk.ts";
 import { ticketRuns } from "../../src/db/index.ts";
@@ -15,7 +17,7 @@ import { branchDiff } from "../../src/git.ts";
 import { getPrBody, isPrOpen, markReady, postReview } from "../../src/github.ts";
 import { markForGithub } from "../../src/logic.ts";
 import { finish, passResult, plural, prRef, type Outcome, type Prepared, type RunContext, type Task } from "../../src/task.ts";
-import { findingsFold, REVIEW_FINDINGS_TAG, reviewHandOff } from "./findings.ts";
+import { findingsFold, REVIEW_FINDINGS_TAG, REVIEW_ROUNDS, reviewHandOff, reviewRounds } from "./findings.ts";
 import { promptVars, REVIEW } from "./prompt.ts";
 import {
   diffLines,
@@ -110,14 +112,18 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
       });
       const status = !text ? (timedOut ? "timed_out" : "failed") : verdict ? "succeeded" : "failed";
       await step.run("report", async () => {
-        // Findings left go back to implement, once a round: not when review's own findings
-        // queued the latest implement run. Read here, inside the step, not between steps.
+        // Findings left go back to implement: the first round whatever the verdict, and more
+        // while the review still asks for changes (findings.ts). Read here, inside the step, not
+        // between steps.
         const findings = extracted.ok ? extracted.findings : [];
         const runs = ticketRuns(ticket.id);
+        const rounds = reviewRounds(runs);
         const next = reviewHandOff({
           posted: posted.urls.length > 0,
           findings: findings.length,
-          implementQueuedBy: handedOffBy(runs, "implement"),
+          changesRequested: verdict !== null && (verdict.standards === "CHANGES REQUESTED" || verdict.spec === "CHANGES REQUESTED"),
+          rounds,
+          intoBulk: isBulkBranch(base),
           bulkParent,
           queuedBy: handedOffBy(runs, "review"),
         });
@@ -137,10 +143,12 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
         const notes = text && !extracted.ok ? [`⚠️ No inline comments or questions: ${extracted.error}`] : [];
         // Posted: the review and its decisions are on the PR, so the ticket only points there.
         // Not posted: the ticket is the only place left, so it gets the cards and the folded review.
-        const back = handBack ? [`Handing ${plural(findings.length, "finding")} back to implement for one round.`, findingsFold(findings)] : [];
+        const back = handBack ? [`Handing ${plural(findings.length, "finding")} back to implement: round ${rounds + 1} of at most ${REVIEW_ROUNDS}.`, findingsFold(findings)] : [];
+        // Into a bulk branch, a review still asking for changes stops the ticket before merge.
+        const held = next === "human" && posted.urls.length > 0 ? ["Still **CHANGES REQUESTED**, and nothing judges a merge into the bulk branch: waiting on Oscar instead of merging. Queue `oscar-factory:implement` for another round, or merge the PR yourself."] : [];
         const report = text
           ? posted.urls.length
-            ? [head, ...notes, ...back].join("\n\n")
+            ? [head, ...notes, ...back, ...held].join("\n\n")
             : questionReport({
                 head: [head, ...notes].join("\n\n"),
                 questions: extracted.ok ? extracted.questions : [],
