@@ -71,6 +71,20 @@ export function countRunsSince(ticketId: string, task: string, since: string): n
   );
 }
 
+/**
+ * The ticket's latest run of `task` that started after its latest run of `since` (any, when it has
+ * had none of `since`), or null. A cancelled run doesn't count, as in `countRuns`.
+ */
+export function latestRunSince(ticketId: string, task: string, since: string): RunRow | null {
+  const from = db.select({ at: max(runs.createdAt) }).from(runs).where(and(eq(runs.ticketId, ticketId), eq(runs.task, since))).get()?.at ?? "";
+  return (
+    db.select().from(runs)
+      .where(and(eq(runs.ticketId, ticketId), eq(runs.task, task), ne(runs.status, "cancelled"), gt(runs.createdAt, from)))
+      .orderBy(desc(runs.createdAt))
+      .get() ?? null
+  );
+}
+
 /** How many runs of `task` the ticket has had that started after `since` (an ISO time). A cancelled run doesn't count, as in `countRuns`. */
 export function countRunsAfter(ticketId: string, task: string, since: string): number {
   return (

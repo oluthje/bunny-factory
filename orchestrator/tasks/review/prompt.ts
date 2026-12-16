@@ -21,6 +21,7 @@ export function batchContext(batch: readonly BatchTicket[] | null): string {
   return [
     "## The batch",
     "This ticket is a bulk parent: the branch is its batch, each sub-ticket below squashed into it with no review of its own. Review the whole batch. The parent ticket above is the spec; the sub-tickets are how it was split, written together before any was built. As well as the code, check:",
+    "- each finding under **Left by the last factory review** in **Open from sub-tickets**: read the code, and if the batch still has it, it's one of your findings, to fix or leave with the rest. Never drop one without saying the batch no longer has it.",
     "- each sub-ticket, and each Decision and Gap under **Open from sub-tickets** in the PR body, against the parent. A sub-ticket that contradicts the parent is a Spec finding, even where its code meets the sub-ticket.",
     "- the sub-tickets against each other where they touch the same code: a shared rule one added that another's callers miss, or two copies of one rule.",
     "- each Decision that changes what a user sees today, such as which records now count. Leave it as a **Decision needed:** finding unless the parent settles it.",

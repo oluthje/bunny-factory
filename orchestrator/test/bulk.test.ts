@@ -1,6 +1,6 @@
 // src/bulk.ts: bulk branch names, where a run works, and the sweep's next step for a batch.
 import { describe, expect, it } from "vitest";
-import { batchPrBody, batchStep, bulkBranch, bulkParentOf, isBulkBranch, openItems, placeRun, withOpenItems } from "../src/bulk.ts";
+import { batchPrBody, batchStep, bulkBranch, bulkParentOf, isBulkBranch, leftByReview, openItems, placeRun, withOpenItems } from "../src/bulk.ts";
 import { BULK_LABEL } from "../src/labels.ts";
 import { ticket } from "./fixtures.ts";
 
@@ -189,6 +189,52 @@ describe("openItems", () => {
   });
 });
 
+describe("leftByReview", () => {
+  const review = [
+    "Factory review of [REC-41](u).",
+    "",
+    "## Fixed",
+    "",
+    "- Renamed a method, abc123.",
+    "",
+    "## Standards: PASS",
+    "",
+    "Follows the standards.",
+    "",
+    "## Spec: CHANGES REQUESTED",
+    "",
+    "One ticket line is missed.",
+    "",
+    "### api",
+    "",
+    "- `app/lib/avalara.rb:40`: `take_largest_first` reads `line[:amount]`, but the lines carry `:chg`: adjustments silently do nothing.",
+    "",
+    "## Decisions",
+    "",
+    "None.",
+  ].join("\n");
+
+  it("keeps the findings under each verdict heading, past its reasoning line, with the verdicts", () => {
+    expect(leftByReview(review)).toBe(
+      [
+        "**Left by the last factory review** (Standards: PASS · Spec: CHANGES REQUESTED)",
+        "",
+        "_Spec_",
+        "",
+        "**api**",
+        "",
+        "- `app/lib/avalara.rb:40`: `take_largest_first` reads `line[:amount]`, but the lines carry `:chg`: adjustments silently do nothing.",
+      ].join("\n"),
+    );
+  });
+
+  it("is empty when the review left nothing, or there is no review", () => {
+    expect(leftByReview("## Standards: PASS\n\nFine.\n\n## Spec: PASS\n\nFine.\n\n## Decisions\n\nNone.")).toBe("");
+    expect(leftByReview(null)).toBe("");
+    expect(leftByReview("Not a factory review.")).toBe("");
+  });
+});
+
 describe("batchPrBody", () => {
   const parent = { identifier: "REC-40", url: "https://linear.app/x/REC-40" };
 
@@ -210,6 +256,13 @@ describe("batchPrBody", () => {
     expect(body).toContain("## Open from sub-tickets");
     expect(body).toContain("### [REC-41: Count drafts](https://github.com/o/api/pull/1)\n\n**Decisions**\n- Drafts count.\n\n**Gaps**\n- No spec for cancels.");
     expect(body).toContain("### [REC-42: Rows](https://github.com/o/api/pull/2)\n\nNo decisions or gaps recorded.");
+  });
+
+  it("adds what each sub-PR's last factory review left open, for the batch review to check", () => {
+    const review = "## Standards: CHANGES REQUESTED\n\nOne slip.\n\n### api\n\n- `a.rb:1`: rounds to 0.1, not 0.2.\n\n## Spec: PASS\n\nMeets it.";
+    const body = batchPrBody({ parent, branch: "b", subPrs: [{ url: "u", title: "REC-43: MGA", body: "Nothing to note.", review }] });
+    expect(body).toContain("### [REC-43: MGA](u)\n\n**Left by the last factory review** (Standards: CHANGES REQUESTED · Spec: PASS)");
+    expect(body).not.toContain("No decisions or gaps recorded.");
   });
 
   it("stays under GitHub's size limit", () => {

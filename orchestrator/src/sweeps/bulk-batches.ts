@@ -8,17 +8,17 @@
 // for the digest (src/digest.ts). When Oscar merges the PR, it deletes the branch and closes the
 // parent. A PR closed without merging abandons the batch: the branch goes, and the parent waits on
 // Oscar. A branch nothing merged into goes once every sub-ticket is closed. On the open PR, it
-// keeps each merged sub-PR's Decisions and Gaps in the body.
+// keeps each merged sub-PR's Decisions and Gaps in the body, with what its last factory review left open.
 // Its neighbours: functions/run-ticket.ts places sub-tickets' runs on the branch, and the merge
 // task merges into it. Only the machine that starts runs, while the factory is running, sweeps.
 // Every GitHub action is safe to repeat: a sweep cut off halfway is finished by the next.
-import { batchPrBody, batchStep, bulkParentOf, BULK_PREFIX, withOpenItems, type BatchReview } from "../bulk.ts";
+import { batchPrBody, batchStep, bulkParentOf, BULK_PREFIX, withOpenItems, type BatchReview, type SubPr } from "../bulk.ts";
 import { config } from "../config.ts";
 import { countRuns, countRunsAfter, getFactoryState, recordNotification, ticketRunInFlight } from "../db/index.ts";
-import { aheadBy, branchesWithPrefix, branchSha, deleteBranch, getPrBody, latestPr, markReady, mergedPrsInto, openOrFindPr, setPrBody } from "../github.ts";
+import { aheadBy, branchesWithPrefix, branchSha, deleteBranch, getPrBody, latestPr, markReady, mergedPrsInto, openOrFindPr, prReviews, setPrBody } from "../github.ts";
 import { HUMAN_NEEDED_LABEL, taskLabel } from "../labels.ts";
 import { applyLabels, closeTicket, comment, moveToReview, openSubTickets, ticketByIdentifier, ticketLabels } from "../linear.ts";
-import { GITHUB_MARKER, linearComment, markForGithub, mayStartRuns, prRef } from "../logic.ts";
+import { GITHUB_MARKER, isFactoryGithubBody, linearComment, markForGithub, mayStartRuns, prRef } from "../logic.ts";
 import { TASKS, type TaskName } from "../tasks.ts";
 import { LOOP_CAP } from "../transitions.ts";
 
@@ -64,6 +64,17 @@ async function readBatches(): Promise<Record<string, BulkRepo[]>> {
   return byParent;
 }
 
+/** The sub-PRs, each with the body of its latest factory review, for `openItemsSection`. Read-only. */
+async function withReviews(subPrs: BulkRepo["subPrs"]): Promise<SubPr[]> {
+  return Promise.all(
+    subPrs.map(async (pr) => {
+      const reviews = (await prReviews(pr.url)).filter((r) => isFactoryGithubBody(r.body));
+      const latest = reviews.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
+      return { ...pr, review: latest?.body ?? null };
+    }),
+  );
+}
+
 /** Takes one batch's next step on GitHub, then tells its parent ticket. Returns a line for the log. */
 async function sweepBatch(identifier: string, repos: BulkRepo[]): Promise<string> {
   const parent = await ticketByIdentifier(identifier);
@@ -77,11 +88,11 @@ async function sweepBatch(identifier: string, repos: BulkRepo[]): Promise<string
     // run on the parent wrote its own body over them.
     if (r.pr?.state === "open" && (r.next === "wait" || r.next === "review" || r.next === "mark-ready")) {
       const body = await getPrBody(r.pr.url);
-      const next = withOpenItems(body, r.subPrs, GITHUB_MARKER);
+      const next = withOpenItems(body, await withReviews(r.subPrs), GITHUB_MARKER);
       if (next !== body) await setPrBody(r.pr.url, next);
     }
     if (r.next === "open-draft") {
-      const body = markForGithub(batchPrBody({ parent, branch: r.branch, subPrs: r.subPrs }));
+      const body = markForGithub(batchPrBody({ parent, branch: r.branch, subPrs: await withReviews(r.subPrs) }));
       const url = await openOrFindPr(r.repo, r.branch, `${parent.identifier}: ${parent.title} (bulk)`, body, config.baseBranch, true);
       notes.push(`Opened ${prRef(url)}, a draft of the batch so far into \`${config.baseBranch}\`.`);
     } else if (r.next === "mark-ready") {

@@ -51,15 +51,38 @@ export type BulkPrCheck = Omit<PrCheck, "ci">;
 /**
  * Why the ticket's PRs can't merge into its bulk branch `base`. Without an agent's judgement, the
  * base is checked hard: it must be a bulk branch, never main or production, and every PR must target it.
+ * `review` is the verdict of the ticket's last review run, when it started after the last implement
+ * run (null when none did, as with `oscar-factory:skip-review`): one that still asks for changes
+ * holds the merge back, since nothing else here reads it.
  */
-export function bulkBlockers({ prs, labels, base }: { prs: readonly BulkPrCheck[]; labels: readonly string[]; base: string }): string[] {
+export function bulkBlockers({
+  prs,
+  labels,
+  base,
+  review,
+}: {
+  prs: readonly BulkPrCheck[];
+  labels: readonly string[];
+  base: string;
+  review: Record<string, string> | null;
+}): string[] {
   if (!isBulkBranch(base)) return [`\`${base}\` isn't a bulk branch.`];
   const each = prs.flatMap((pr) => {
     if (!pr.state.open) return [`${pr.repo}: is no longer open.`];
     const wrongBase = pr.state.base !== base ? `targets \`${pr.state.base}\`, not the bulk branch \`${base}\`.` : null;
     return [wrongBase, ...stateBlockers(pr)].filter(present).map((why) => `${pr.repo}: ${why}`);
   });
-  return [...ticketBlockers(labels), ...each];
+  return [...ticketBlockers(labels), ...reviewBlockers(review), ...each];
+}
+
+const AXIS_NAMES: Record<string, string> = { standards: "Standards", spec: "Spec" };
+
+/** The blocker a review that still asks for changes raises, naming its failing axes. */
+function reviewBlockers(review: Record<string, string> | null): string[] {
+  const failing = Object.entries(review ?? {}).filter(([, v]) => v === "CHANGES REQUESTED");
+  if (!failing.length) return [];
+  const axes = failing.map(([axis, v]) => `${AXIS_NAMES[axis] ?? axis}: ${v}`).join(", ");
+  return [`The last review still asks for changes (${axes}), and no implement run has answered it since. Queue \`oscar-factory:implement\`, or merge the PR yourself.`];
 }
 
 function prBlockers(pr: PrCheck): string[] {

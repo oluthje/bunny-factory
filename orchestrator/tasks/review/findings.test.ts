@@ -1,33 +1,69 @@
 import { describe, expect, it } from "vitest";
 import { linearComment } from "../../src/logic.ts";
-import { findingsFold, latestReviewFindings, REVIEW_FINDINGS_TAG, reviewHandOff } from "./findings.ts";
+import { findingsFold, latestReviewFindings, REVIEW_FINDINGS_TAG, REVIEW_ROUNDS, reviewHandOff, reviewRounds } from "./findings.ts";
 import type { Finding } from "./review.ts";
 
 const finding = (over: Partial<Finding> = {}): Finding => ({ axis: "standards", repo: "api", where: "app/models/quote.rb:12", body: "Possible Duplicated Code.", ...over });
 const comment = (body: string, createdAt = "2026-11-28T10:00:00Z") => ({ body, createdAt, isMe: true });
 
 describe("reviewHandOff", () => {
-  it("hands findings back to implement when Oscar, not review, queued the latest implement run", () => {
-    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: null, bulkParent: false, queuedBy: null })).toBe("implement");
-    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "explore", bulkParent: false, queuedBy: null })).toBe("implement");
+  const args = { posted: true, findings: 2, changesRequested: false, rounds: 0, intoBulk: false, bulkParent: false, queuedBy: null as string | null };
+  const handOff = (over: Partial<typeof args> = {}) => reviewHandOff({ ...args, ...over });
+
+  it("hands findings back to implement for the first round, whatever the verdict", () => {
+    expect(handOff()).toBe("implement");
+    expect(handOff({ changesRequested: true })).toBe("implement");
   });
 
-  it("goes on to merge after review's round, or with no findings left", () => {
-    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "review", bulkParent: false, queuedBy: "fix-ci" })).toBe("merge");
-    expect(reviewHandOff({ posted: true, findings: 0, implementQueuedBy: null, bulkParent: false, queuedBy: null })).toBe("merge");
+  it("goes on to merge after the first round when the review passed, or with no findings left", () => {
+    expect(handOff({ rounds: 1 })).toBe("merge");
+    expect(handOff({ findings: 0 })).toBe("merge");
+  });
+
+  it("hands findings back again while the review still asks for changes, up to REVIEW_ROUNDS", () => {
+    expect(handOff({ rounds: 1, changesRequested: true })).toBe("implement");
+    expect(handOff({ rounds: REVIEW_ROUNDS - 1, changesRequested: true })).toBe("implement");
+    expect(handOff({ rounds: REVIEW_ROUNDS, changesRequested: true })).toBe("merge");
+  });
+
+  it("stops a sub-ticket into a bulk branch for Oscar when changes are still asked for: no agent judges that merge", () => {
+    expect(handOff({ rounds: REVIEW_ROUNDS, changesRequested: true, intoBulk: true })).toBe("human");
+    expect(handOff({ findings: 0, changesRequested: true, intoBulk: true })).toBe("human");
+    expect(handOff({ rounds: 1, intoBulk: true })).toBe("merge");
   });
 
   it("ends a batch's review on Oscar's review, never merge, which doesn't run on a bulk parent", () => {
-    expect(reviewHandOff({ posted: true, findings: 0, implementQueuedBy: null, bulkParent: true, queuedBy: null })).toBe("human-review");
-    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "review", bulkParent: true, queuedBy: "fix-ci" })).toBe("human-review");
+    expect(handOff({ findings: 0, bulkParent: true })).toBe("human-review");
+    expect(handOff({ rounds: 1, changesRequested: true, bulkParent: true, queuedBy: "fix-ci" })).toBe("human-review");
   });
 
   it("starts a new round on a batch review the sweep queued, though review queued the last implement run", () => {
-    expect(reviewHandOff({ posted: true, findings: 2, implementQueuedBy: "review", bulkParent: true, queuedBy: null })).toBe("implement");
+    expect(handOff({ rounds: 1, bulkParent: true, queuedBy: null })).toBe("implement");
   });
 
   it("waits on Oscar with no PR to post on", () => {
-    expect(reviewHandOff({ posted: false, findings: 2, implementQueuedBy: null, bulkParent: false, queuedBy: null })).toBe("human");
+    expect(handOff({ posted: false })).toBe("human");
+  });
+});
+
+describe("reviewRounds", () => {
+  const run = (task: string, next: string | null, status = "succeeded") => ({ task, status, next });
+
+  it("counts the implement runs review queued in a row, back to one something else queued", () => {
+    expect(reviewRounds([])).toBe(0);
+    expect(reviewRounds([run("implement", "fix-ci"), run("review", null, "running")])).toBe(0);
+    expect(reviewRounds([run("implement", "review"), run("review", "implement"), run("implement", "review"), run("review", null, "running")])).toBe(1);
+    expect(
+      reviewRounds([run("implement", "review"), run("review", "implement"), run("implement", "fix-ci"), run("fix-ci", "review"), run("review", "implement"), run("implement", "review")]),
+    ).toBe(2);
+  });
+
+  it("starts over when Oscar queues implement himself", () => {
+    expect(reviewRounds([run("review", "implement"), run("implement", "review"), run("review", "human"), run("implement", "review")])).toBe(0);
+  });
+
+  it("skips cancelled runs, as handedOffBy does", () => {
+    expect(reviewRounds([run("review", "implement"), run("implement", null, "cancelled"), run("implement", "review")])).toBe(1);
   });
 });
 
