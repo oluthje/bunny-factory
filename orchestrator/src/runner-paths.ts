@@ -2,8 +2,6 @@
 export const HOME = "/home/daytona";
 /** What the factory uploads for the run: bundles, the prompt, the extract prompt, the pass's schema. */
 export const RUN_DIR = `${HOME}/run`;
-/** The run's deadline in epoch seconds, written just before Claude starts; `factory-rules` reads it. */
-export const DEADLINE = `${RUN_DIR}/deadline`;
 /** What the run leaves behind: logs, the files the agent writes, evidence. Collected after every run. */
 export const ARTIFACTS = `${HOME}/artifacts`;
 /** Screenshots and recordings; the Playwright MCP server writes here. */

@@ -39,7 +39,7 @@ describe("threadsWaitingOnFactory", () => {
 describe("renderFeedback", () => {
   const since = "2026-11-18T10:30:00Z";
   const render = (over: Partial<Parameters<typeof renderFeedback>[0]> = {}) =>
-    renderFeedback({ threads: [], prComments: [], ticketComments: [], since, viewer, reviewFindings: null, ...over });
+    renderFeedback({ threads: [], prComments: [], ticketComments: [], since, viewer, reviewFindings: null, verifyFailure: null, ...over });
 
   it("gives each waiting thread a handle and shows the conversation, factory and Oscar apart", () => {
     const f = render({ threads: [thread(), thread({ id: "PRRT_2", isResolved: true }), thread({ id: "PRRT_3", line: null })] });
@@ -50,6 +50,13 @@ describe("renderFeedback", () => {
     expect(f.markdown).not.toContain(GITHUB_MARKER);
     expect(f.markdown).toContain("(outdated: the line has since changed)");
     expect(f.any).toBe(true);
+  });
+
+  it("puts what the last run left broken first, quoted so its headings stay its own", () => {
+    const f = render({ verifyFailure: "## Verdict: broken\n\n### Broken: nothing saves", threads: [thread()] });
+    expect(f.any).toBe(true);
+    expect(f.markdown.startsWith("### Still broken")).toBe(true);
+    expect(f.markdown).toContain("> ## Verdict: broken");
   });
 
   it("takes Oscar's PR comments since the last run, not the factory's or a teammate's", () => {

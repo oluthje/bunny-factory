@@ -1,13 +1,13 @@
 // `fix-ci` stands between implement and review: it waits for CI on the ticket's PRs, and only
 // green CI goes on to review, or straight to merge, with the PRs marked ready, when Oscar's
-// `oscar-factory:skip-review` is on the ticket or its parent and the last implement run finished in time (gates.ts `skipReviewFrom`). Before any runner, it waits for CI as merge does (src/ci-wait.ts):
+// `oscar-factory:skip-review` is on the ticket or its parent and the last implement run wasn't stopped as hung (gates.ts `skipReviewFrom`). Before any runner, it waits for CI as merge does (src/ci-wait.ts):
 // green hands the ticket to review, still running when the wait runs out goes to Oscar, and red
 // starts the agent with each failed check's log. The agent reproduces the failure, fixes it in the
 // ticket's code, and commits; the factory pushes without force and hands the ticket back to
 // fix-ci, which waits for CI on the new head. A failure the base has too (gates.ts
 // `alsoRedOnBase`) isn't the ticket's to fix and goes to Oscar, as do red checks past FIX_ROUNDS
-// since the last implement run. With the stack for running the checks, no browser, and a short
-// time limit. The tree of its prompt is in tasks/README.md.
+// since the last implement run. With the stack for running the checks, and no
+// browser. The tree of its prompt is in tasks/README.md.
 import { isBulkBranch } from "../../src/bulk.ts";
 import { ciState } from "../../src/checks.ts";
 import { CI_WAIT_MINUTES, waitForCi } from "../../src/ci-wait.ts";
@@ -29,7 +29,6 @@ export const fixCi: Task = {
   stack: true,
   branch: "required",
   base: null,
-  timeLimitMinutes: 30,
   clock: null,
   onBulkParent: true, // gates the PR from a bulk parent's branch into main, as implement's next step
   reviewsBatch: false,
@@ -39,7 +38,7 @@ export const fixCi: Task = {
 
 const stop = (text: string, end: RunEnd = { status: "succeeded", next: "human" }): Stop => ({ stop: { end, text } });
 
-async function prepare({ step, runId, ticket, branch, base, heads, openPrs, timeLimitMinutes }: RunContext): Promise<Prepared | Stop> {
+async function prepare({ step, runId, ticket, branch, base, heads, openPrs }: RunContext): Promise<Prepared | Stop> {
   // Green CI, or none to wait for: on to review, or to merge when the ticket skips review. Merge
   // refuses a draft, and review is what marks the PRs ready, so a skip marks them ready here.
   const handOff = async (text: string): Promise<Stop> => {
@@ -53,7 +52,7 @@ async function prepare({ step, runId, ticket, branch, base, heads, openPrs, time
     if (!from) {
       const skipped = skipReviewFrom({ ...gate, implementTimedOut: false });
       const why = skipped
-        ? ` \`${SKIP_REVIEW_LABEL}\` is on ${skipped === "ticket" ? "the ticket" : "its parent"}, but the last implement run hit its time limit, so its own \`factory-code-review\` may not have run.`
+        ? ` \`${SKIP_REVIEW_LABEL}\` is on ${skipped === "ticket" ? "the ticket" : "its parent"}, but the last implement run was stopped before it finished, so its own \`factory-code-review\` may not have run.`
         : "";
       return stop(`${text}\n\nHanding to review.${why}`, { status: "succeeded", next: "review" });
     }
@@ -128,7 +127,7 @@ async function prepare({ step, runId, ticket, branch, base, heads, openPrs, time
           pushed.length > 0
             ? `CI failed on ${failing.join(", ")}: pushed ${plural(commits, "commit")} to ${urls.map(prRef).join(", ")}. Waiting for CI again.`
             : timedOut
-              ? `CI failed on ${failing.join(", ")}. Timed out after ${timeLimitMinutes} minutes without a fix.`
+              ? `CI failed on ${failing.join(", ")}. Stopped as hung, without a fix.`
               : `CI failed on ${failing.join(", ")}. Didn't fix it: nothing committed.`;
         // A pushed fix comes back here, to wait for CI on the new head.
         await finish({

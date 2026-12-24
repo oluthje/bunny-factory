@@ -56,7 +56,7 @@ describe("renderSummary", () => {
     expect(text).toContain("| Accept in two tabs | repetition | ❌ Filed meanwhile: [REC-9590](https://linear.app/bunnyinc/issue/REC-9590), still reproduces (Core) |  |");
     expect(text).toContain("| Renewal after accept | state-order | ✅ Passed · REC-50 no longer reproduces |");
     expect(text).toContain("| Pay in EUR | arithmetic | ⛔ Blocked: Looked-up currency rates |  |");
-    expect(text).toContain("| Backdated quote | time | ⏭ Not reached (time) |  |");
+    expect(text).toContain("| Backdated quote | time | ⏭ Not reached |  |");
   });
 
   it("links each defect to its ticket, and no longer carries it in full", () => {

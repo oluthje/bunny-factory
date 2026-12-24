@@ -46,6 +46,10 @@ A headless Chromium is available through the Playwright MCP server, and it trust
 bunny-stack run api bin/rails runner 'puts Users::GenerateLoginLink.call(user: User.find_by!(email: "admin@bunny.com"), host: "bunny.bunny.internal").data[:login_url]'
 ```
 
+## API
+
+To call the API as a customer's client does, create an API client with client credentials enabled (`bunny-stack run api bin/rails runner …`, or Settings → API Clients in the app), exchange its id and secret at `https://bunny.bunny.internal/oauth/token` and call `/graphql` and `/api/...` with the bearer token. Reuse the token: a client gets 12 a minute. The contract is `~/bunny/api/schema.graphql` and `~/bunny/docs-developer`. The dev-only `DevAuthAsUser` header is for seeding, never for showing that something works.
+
 ## Data
 
 The runner's database starts with no accounts, products, plans or price lists. When a ticket needs some, seed them yourself; an empty database is never a reason to skip a check or a screenshot.

@@ -37,7 +37,6 @@ export const review: Task = {
   stack: true,
   branch: "required",
   base: null,
-  timeLimitMinutes: null,
   clock: null,
   onBulkParent: true, // reviews the whole batch, on the PR from a bulk parent's branch into main
   reviewsBatch: true,
@@ -45,7 +44,7 @@ export const review: Task = {
   watch: null,
 };
 
-async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, heads, openPrs }: RunContext): Promise<Prepared> {
+async function prepare({ step, runId, ticket, branch, base, heads, openPrs }: RunContext): Promise<Prepared> {
   // The task's `branch: "required"` means at least one repo has it.
   const repos = Object.keys(heads) as [string, ...string[]];
   const openUrls = Object.values(openPrs);
@@ -157,7 +156,7 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
                 fold: extracted.ok,
               })
           : timedOut
-            ? `Timed out after ${timeLimitMinutes} minutes without writing a review.${fixes}`
+            ? `Stopped as hung, without writing a review.${fixes}`
             : `Finished without writing a review.${fixes}`;
         // A reviewed PR goes back to implement with its findings, or on to merge, which decides
         // whether it's an easy call; with no PR, there's nothing to merge, and the ticket waits on

@@ -99,6 +99,16 @@ export function collapsed(title: string, body: string): string {
   return `+++ ${title}\n\n${body.trim()}\n\n+++`;
 }
 
+/** The body of the section `collapsed` wrote under `title` in a comment, or null when it has none. */
+export function uncollapsed(title: string, text: string): string | null {
+  const open = `+++ ${title}\n`;
+  const at = text.indexOf(open);
+  if (at === -1) return null;
+  const rest = text.slice(at + open.length);
+  const close = rest.search(/^\+\+\+$/m);
+  return (close === -1 ? rest : rest.slice(0, close)).trim() || null;
+}
+
 /**
  * A run's Linear report: its head line, its question cards, then the full write-up under `title`.
  * The write-up is folded when `fold`: the task folds it once nothing in it needs Oscar's eyes.

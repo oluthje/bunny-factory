@@ -26,7 +26,6 @@ export const qaPlan: Task = {
   stack: false,
   branch: "none", // reads origin/<base>; nothing it commits is pushed
   base: (ticket) => branchOf(ticket.description), // none: main
-  timeLimitMinutes: 30,
   clock: null,
   onBulkParent: false,
   reviewsBatch: false,
@@ -81,7 +80,7 @@ async function postVerdict({ step, parent }: Parameters<Watch["changed"]>[0]): P
   });
 }
 
-async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunContext): Promise<Prepared> {
+async function prepare({ step, runId, ticket, base }: RunContext): Promise<Prepared> {
   // What steers the plan: verify fixes reads the release changes; find bugs reads its focus, or
   // with none the churn; never the release.
   const mode = modeOf(ticket.description);
@@ -187,7 +186,7 @@ async function prepare({ step, runId, ticket, base, timeLimitMinutes }: RunConte
         if (!anyProposed(proposals, filed)) next = "done";
       } else {
         const why = !written ? "without writing proposals" : !proposals ? `without readable proposals (${extracted && !extracted.ok ? extracted.error : "none"})` : "";
-        const head = timedOut ? `Timed out after ${timeLimitMinutes} minutes${why ? ` ${why}` : ""}. Nothing was filed.` : `Finished ${why}. Nothing was filed.`;
+        const head = timedOut ? `Stopped as hung${why ? ` ${why}` : ""}. Nothing was filed.` : `Finished ${why}. Nothing was filed.`;
         text = written ? `${head}\n\n+++ Proposals\n\n${written}\n\n+++` : head;
       }
 

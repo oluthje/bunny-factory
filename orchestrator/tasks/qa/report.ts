@@ -143,7 +143,7 @@ function resultCell(f: Flow, defects: readonly Defect[], defectLinks: DefectLink
     case "blocked":
       return withEvidence(`⛔ Blocked: ${f.blockedBy}`);
     case "not-reached":
-      return "⏭ Not reached (time)";
+      return "⏭ Not reached";
   }
 }
 

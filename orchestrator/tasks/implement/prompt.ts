@@ -4,6 +4,7 @@
 import { dated, type TicketComment } from "../../src/comments.ts";
 import { artifact } from "../../src/runner-paths.ts";
 import { findingsBlock, isOscars, latestFindings } from "../explore/findings.ts";
+import { VERIFY_RESULT } from "./verify.ts";
 
 /** Where the agent writes the PR body. */
 export const PR_BODY = artifact("pr-body.md");
@@ -34,13 +35,13 @@ export function renderThread(comments: readonly TicketComment[]): string {
 }
 
 /**
- * What reviews the PR after this run, for step 5. `skipReview` is where `oscar-factory:skip-review`
+ * What reviews the PR after this run, for step 6. `skipReview` is where `oscar-factory:skip-review`
  * applies from (tasks/fix-ci/gates.ts `skipReviewFrom`), or null when a review run follows.
  */
 export function reviewNext(skipReview: "ticket" | "parent" | null): string {
   if (!skipReview) return "After this run, the factory starts a separate `review` run, which fixes what it's sure of and comments on the rest.";
   const where = skipReview === "ticket" ? "the ticket" : "its parent";
-  return `No \`review\` run follows: \`oscar-factory:skip-review\` is on ${where}, so once CI is green the PR merges. This step is the only review it gets, so finish it before the time limit; if the run times out, the factory sends the PR to review instead. Record every finding you leave under Gaps, not only in Run notes: Oscar reads Gaps.`;
+  return `No \`review\` run follows: \`oscar-factory:skip-review\` is on ${where}, so once CI is green the PR merges. This step is the only review it gets. Record every finding you leave under Gaps, not only in Run notes: Oscar reads Gaps.`;
 }
 
 /**
@@ -53,6 +54,7 @@ export function promptVars(args: { feedback: string | null; thread: string; base
   return {
     reviewNext: reviewNext(skipReview),
     prBodyPath: PR_BODY,
+    verifyPath: VERIFY_RESULT,
     thread,
     mode: feedback !== null ? "update" : "create",
     start:

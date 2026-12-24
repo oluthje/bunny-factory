@@ -11,8 +11,9 @@ describe("implement's prompt", () => {
     expect(render()).toContain("`oscar/rec-123-show-the-refund-date-on-invoices`");
   });
 
-  it("has implement review and fix its own work as a numbered step", () => {
-    expect(render()).toMatch(/^5\. `factory-code-review`/m);
+  it("has implement use its own change, then review it, as numbered steps", () => {
+    expect(render()).toMatch(/^5\. `factory-verify`/m);
+    expect(render()).toMatch(/^6\. `factory-code-review`/m);
   });
 
   it("renders create mode with no feedback section", () => {
@@ -92,7 +93,7 @@ describe("reviewNext", () => {
     expect(reviewNext("ticket")).not.toContain("starts a separate");
   });
 
-  it("fills step 5 of the prompt", () => {
+  it("fills step 6 of the prompt", () => {
     const text = renderPrompt("implement", promptVars({ feedback: null, thread: "", base: "main", skipReview: "parent" }));
     expect(text).toContain("No `review` run follows");
     expect(text).not.toContain("{{reviewNext}}");

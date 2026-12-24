@@ -18,7 +18,7 @@ describe("latestReport", () => {
 
 describe("reportText", () => {
   it("keeps the report from its Summary on, without the head line or the hand-off line", () => {
-    const c = report("Timed out after 45 minutes. This report may be unfinished.\n\n## Summary\n\nTwo issues.\n\n## Findings", "2026-12-01T10:00:00Z");
+    const c = report("Stopped as hung. This report may be unfinished.\n\n## Summary\n\nTwo issues.\n\n## Findings", "2026-12-01T10:00:00Z");
     expect(reportText(c.body)).toBe("## Summary\n\nTwo issues.\n\n## Findings");
   });
 

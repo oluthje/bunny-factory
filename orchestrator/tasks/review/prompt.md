@@ -15,7 +15,6 @@ This is a factory run of the `review` task: review the ticket's branch below wit
 - Branch under review, already checked out in every repo: `{{branch}}`
 - Commit prefix: `{{identifier}}: `
 - Review path: `{{reviewPath}}`
-- Time limit: {{timeLimitMinutes}} minutes
 
 ## Steps
 

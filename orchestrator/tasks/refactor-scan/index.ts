@@ -20,7 +20,6 @@ export const refactorScan: Task = {
   stack: false,
   branch: "none", // reads origin/<base>, main unless the ticket is in a bulk batch; nothing it commits is pushed
   base: null,
-  timeLimitMinutes: 40,
   clock: { cron: config.refactorScanCron, ticket: clockTicket },
   onBulkParent: false,
   reviewsBatch: false,
@@ -49,7 +48,7 @@ async function earlierCandidates(): Promise<Earlier[]> {
   );
 }
 
-async function prepare({ step, runId, ticket, timeLimitMinutes }: RunContext): Promise<Prepared> {
+async function prepare({ step, runId, ticket }: RunContext): Promise<Prepared> {
   // The same list goes to the prompt, checks the pass, and dedupes the selection: a candidate filed
   // while the run works is one this scan never saw, so it isn't held against it.
   const earlier = await step.run("gather-earlier-candidates", earlierCandidates);
@@ -95,10 +94,10 @@ async function prepare({ step, runId, ticket, timeLimitMinutes }: RunContext): P
         const link = reportUrl ? `\n\n[📄 The report (HTML)](${reportUrl})` : "";
         const text = !markdown
           ? timedOut
-            ? `Timed out after ${timeLimitMinutes} minutes without writing findings.`
+            ? "Stopped as hung, without writing findings."
             : "Finished without writing findings."
           : timedOut
-            ? `Timed out after ${timeLimitMinutes} minutes. These findings may be unfinished, so no ticket was filed.${link}\n\n${markdown}`
+            ? `Stopped as hung. These findings may be unfinished, so no ticket was filed.${link}\n\n${markdown}`
             : decisions
               ? scanReport({ decisions, filed, reportUrl, markdown })
               : `Scanned, **without readable findings** (${extracted && !extracted.ok ? extracted.error : "none"}), so no ticket was filed.${link}\n\n${markdown}`;

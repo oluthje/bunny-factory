@@ -17,7 +17,6 @@ What earlier scans proposed, with each one's ticket and how it fared.
 - Every repo is under `~/bunny`, at `origin/{{base}}`, detached. Nothing you commit leaves the runner.
 - Findings path: `{{findingsPath}}`
 - Report path: `{{reportPath}}`
-- Time limit: {{timeLimitMinutes}} minutes. The findings file is the run's output and the report is its picture: write the file first.
 
 ## Steps
 
@@ -27,7 +26,7 @@ What earlier scans proposed, with each one's ticket and how it fared.
    - The sub-agent reads the smells at `~/.claude/skills/refactor-codebase/SMELLS.md`.
    - For a deepening follow-up, call `codebase-design` with the Skill tool and use its vocabulary, as the skill says.
    - Stop exploring when every smell you keep cites a `repo/path/to/file.rb:10-24` you opened, at `origin/{{base}}`.
-3. Write the findings file at the findings path: one section per hotspot, the hotspot's **report card**, in exactly this shape. A section is one finding, and one candidate if the factory files it: the card becomes its ticket's description, word for word, so it must stand on its own.
+3. Write the findings file at the findings path, before the report, which is only its picture: one section per hotspot, the hotspot's **report card**, in exactly this shape. A section is one finding, and one candidate if the factory files it: the card becomes its ticket's description, word for word, so it must stand on its own.
 
 ````markdown
 ## <the hotspot and the refactor, e.g. "Invoice totals: move pricing onto LineItem">

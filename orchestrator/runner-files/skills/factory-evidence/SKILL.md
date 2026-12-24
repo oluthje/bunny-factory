@@ -8,7 +8,7 @@ description: Capture before-and-after visual evidence for a PR. Use when a chang
 - **Simple**: the change shows in one screen state, such as a new column, a fixed label or a restyled button. Evidence is a **before and after screenshot** (PNG).
 - **Multi-step**: the change shows only across an interaction, such as filling and submitting a form, a wizard, a validation error, a modal flow or a drag. Evidence is a **before and after video** of the same flow.
 
-A change that is invisible in the UI (an API-only change, a refactor) needs none of this: use the `pr` skill's execution evidence instead.
+A change that is invisible in the UI (an API-only change, a refactor) needs none of this: its evidence is the request and response, or the output, that `factory-verify` got, before and after.
 
 **Done when** you have written down the kind and the exact screens or flow you will capture.
 

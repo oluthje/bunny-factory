@@ -20,7 +20,6 @@ export const resolve: Task = {
   stack: true,
   branch: "required",
   base: null,
-  timeLimitMinutes: 30,
   clock: null,
   onBulkParent: true, // merges main into the batch's bulk branch, for its PR into main
   reviewsBatch: false,
@@ -28,7 +27,7 @@ export const resolve: Task = {
   watch: null,
 };
 
-async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, openPrs }: RunContext): Promise<Prepared | Stop> {
+async function prepare({ step, runId, ticket, branch, base, openPrs }: RunContext): Promise<Prepared | Stop> {
   const repos = Object.keys(openPrs);
   if (repos.length === 0) return { stop: { end: { status: "succeeded", next: "human" }, text: `Not resolving: \`${branch}\` has no open PR.` } };
 
@@ -60,7 +59,7 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, op
           pushed.length > 0
             ? `Merged \`${base}\` into ${urls.map(prRef).join(", ")}: pushed ${plural(commits, "commit")}.`
             : timedOut
-              ? `Timed out after ${timeLimitMinutes} minutes without resolving.`
+              ? "Stopped as hung, without resolving."
               : `Didn't resolve: nothing committed.`;
         // A bulk parent's PR into main is Oscar's to merge; any other goes back to merge.
         const next = pushed.length > 0 && !isBulkBranch(branch) ? "merge" : "human";

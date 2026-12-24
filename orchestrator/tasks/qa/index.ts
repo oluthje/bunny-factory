@@ -20,7 +20,7 @@ import { FINDINGS, LABEL_RULES, promptVars, renderMode } from "./prompt.ts";
 import { MAX_COMMITS, RELEASED, renderReleaseChanges, type RepoChanges } from "./release.ts";
 import { bugTitle, COVERAGE_TAG, type DefectLinks, noLongerReproduces, renderBugTicket, renderCoverage, reproducedComment, testedOn } from "./report.ts";
 import { isFiled, type KnownRefs, parseQaResult, type QaResult, qaResultJsonSchema, qaRetryPrompt } from "./result.ts";
-import { branchOf, interfaceOf, modeOf, QA_TIME_LIMIT_MINUTES } from "./scope.ts";
+import { branchOf, interfaceOf, modeOf } from "./scope.ts";
 
 export const qa: Task = {
   skills: ["factory-rules", "factory-stack", "factory-capture"],
@@ -29,7 +29,6 @@ export const qa: Task = {
   stack: true,
   branch: "none", // tests origin/<base>; nothing it commits is pushed
   base: (ticket) => branchOf(ticket.description), // none: main
-  timeLimitMinutes: QA_TIME_LIMIT_MINUTES,
   clock: null,
   onBulkParent: false,
   reviewsBatch: false,
@@ -37,7 +36,7 @@ export const qa: Task = {
   watch: null,
 };
 
-async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, baseShas }: RunContext): Promise<Prepared> {
+async function prepare({ step, runId, ticket, base, localDir, baseShas }: RunContext): Promise<Prepared> {
   // Verify fixes hunts what the branch adds to production, per repo; find bugs never reads the release.
   const mode = modeOf(ticket.description);
   const releaseChanges: RepoChanges[] = await step.run("gather-release-changes", async (): Promise<RepoChanges[]> =>
@@ -166,12 +165,12 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
       await step.run("report", async () => {
         const head = !findings
           ? timedOut
-            ? `Timed out after ${timeLimitMinutes} minutes without writing findings.`
+            ? "Stopped as hung, without writing findings."
             : "Finished without writing findings."
           : !result
             ? `QA'd, **without a readable coverage** (${extracted && !extracted.ok ? extracted.error : "no coverage"}). Nothing was filed from it; the findings are below.`
             : timedOut
-              ? `Timed out after ${timeLimitMinutes} minutes: the flows not reached say how far it got.`
+              ? "Stopped as hung: the flows not reached say how far it got."
               : null;
         const checkFailed = sameAs && !sameAs.ok ? sameAs.error : followUp?.passError;
         const note = result && checkFailed && filedCount

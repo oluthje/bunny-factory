@@ -68,7 +68,7 @@ function problems(p: Proposals, oscarReplied: boolean): string[] {
     const iface = marks.size === 2 ? "UI and API" : [...marks][0];
     if (iface && iface !== s.interface) out.push(`QA scope ${s.number}: its interface is \`${s.interface}\`, but its flows are marked \`${iface}\`.`);
     const minutes = scopeMinutes(s.flows);
-    if (minutes > SCOPE_BUDGET_MINUTES) out.push(`QA scope ${s.number} (${s.area}) is ${minutes} minutes of flows, over the ${SCOPE_BUDGET_MINUTES} a qa run has: split it in two.`);
+    if (minutes > SCOPE_BUDGET_MINUTES) out.push(`QA scope ${s.number} (${s.area}) is ${minutes} minutes of flows, over the ${SCOPE_BUDGET_MINUTES} a QA scope may have: split it in two.`);
   }
   return out;
 }

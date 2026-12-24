@@ -80,6 +80,10 @@ _Avoid_: ambiguity, unknown
 Something production does that the runner can't, such as calling a third-party API. A flow stopped by one is **blocked**, never a defect.
 _Avoid_: known gap, limitation, unsupported
 
+**Verify result**:
+What an `implement` run found when it used its own change through the UI or the API: a row per check, and one verdict, `works` or `broken`. Only a change that works goes on to `fix-ci`; a broken one waits on Oscar, and the next `implement` run starts from its result.
+_Avoid_: test report, QA verdict (that is a release's)
+
 **QA verdict**:
 The comment on a `qa-plan` ticket once every filed QA scope has finished: go, go with caveats or no-go, set by rule from the defect tickets' priorities.
 _Avoid_: rollup, sign-off, approval, release verdict

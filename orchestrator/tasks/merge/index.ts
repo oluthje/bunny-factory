@@ -33,7 +33,6 @@ export const merge: Task = {
   stack: false,
   branch: "read", // reads the PRs; anything it commits stays on the runner
   base: null,
-  timeLimitMinutes: 10,
   clock: null,
   onBulkParent: false,
   reviewsBatch: false,
@@ -58,7 +57,7 @@ async function readStale(ticketId: string, openPrs: Record<string, string>, base
   return staleness.length ? staleEnd(ticketId, staleness, base) : null;
 }
 
-async function prepare({ step, runId, ticket, branch, base, heads, openPrs, timeLimitMinutes }: RunContext): Promise<Prepared | Stop> {
+async function prepare({ step, runId, ticket, branch, base, heads, openPrs }: RunContext): Promise<Prepared | Stop> {
   if (ticket.labels.includes(NO_AUTO_MERGE_LABEL)) return stop(`Not merging: \`${NO_AUTO_MERGE_LABEL}\` is on the ticket.`, { status: "succeeded", next: "human-review" });
   const repos = Object.keys(openPrs);
   if (repos.length === 0) return stop("Not merging: the branch has no open PR.");
@@ -117,7 +116,7 @@ async function prepare({ step, runId, ticket, branch, base, heads, openPrs, time
         const status = timedOut ? "timed_out" : "failed";
         const why = !written
           ? timedOut
-            ? `Timed out after ${timeLimitMinutes} minutes without writing a verdict.`
+            ? "Stopped as hung, without writing a verdict."
             : "Finished without writing a verdict."
           : `Wrote a verdict code can't read: ${parsed!.ok ? "" : parsed!.error}`;
         await step.run("report", () =>

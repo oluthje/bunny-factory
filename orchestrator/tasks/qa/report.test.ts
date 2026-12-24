@@ -112,7 +112,7 @@ describe("renderCoverage", () => {
     expect(text).toContain("| Coupon \\| plan change | ❌ New: [REC-9001](https://linear/rec-9001) (High) |");
     expect(text).toContain("| Refund a paid invoice | ❌ Known: [REC-201](https://linear/rec-201), still reproduces (High) |");
     expect(text).toContain("| Pay via gateway | ⛔ Blocked: third-party APIs unreachable |");
-    expect(text).toContain("| Export | ⏭ Not reached (time) |");
+    expect(text).toContain("| Export | ⏭ Not reached |");
     expect(text).toContain("**Commits tested:** api `abcdef1`");
     expect(text).toContain("+++ Passing evidence\n\n**Guest checkout, card**\n\n![checkout.png](https://up/checkout.png)\n\n+++");
     expect(parseCoverage(text)).toMatchObject({

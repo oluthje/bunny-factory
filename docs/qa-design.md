@@ -40,10 +40,10 @@ Oscar does the partitioning: `qa-plan` proposes, he accepts, edits or drops. He 
 
 ## `qa-plan`
 
-- `branch: "none"` on the named branch, no stack, no browser, 30 minutes. It reads code, and the release changes or the churn as its mode says.
+- `branch: "none"` on the named branch, no stack, no browser. It reads code, and the release changes or the churn as its mode says.
 - **Partitions by product area**, proposing QA scopes only for the areas its mode points at: the focus, the churn or the release changes. Every flow belongs to exactly one QA scope.
 - **One flow, one thing to check**, marked `(UI)` or `(API)`: anything a user can do in the app is UI. Riskiest first, since the tail is what a `qa` run leaves unreached.
-- **Sized to one `qa` run**: 8 minutes a UI flow, 4 an API flow, at most 64 a QA scope (about 8 UI flows) of qa's 90 (`tasks/qa/scope.ts`). The structured pass refuses a bigger proposed one, or one with unmarked flows; an accepted one stays as Oscar accepted it. An area too big for one run is split along its screens or features.
+- **Sized to one `qa` run**: 8 minutes a UI flow, 4 an API flow, at most 64 a QA scope (about 8 UI flows) (`tasks/qa/scope.ts`). A `qa` run has no time limit; the cap keeps QA scopes small enough to run in parallel. The structured pass refuses a bigger proposed one, or one with unmarked flows; an accepted one stays as Oscar accepted it. An area too big for one run is split along its screens or features.
 - **Knows what other plans cover.** Before the run, the orchestrator gathers the open QA scopes, with their flows, that other `qa-plan` tickets filed on the same branch, and the prompt lists them as **Already covered**: the runner has no Linear access to read them itself.
 - **Aims where earlier runs didn't reach** (find bugs only). The orchestrator also gathers the QA scopes of the same branch whose last `qa` run finished in the last 30 days, from any plan, open or done, each flow with its result from the run's coverage. The prompt lists them as **Already walked**: a flow that passed isn't proposed again as it was, only its untested neighbours, or itself where commits since touched its code; a flow not reached is open ground and comes first; a blocked one stays out; a defect is a known defect.
 - **Leaves out what only a runner gap would test.** A flow that sits entirely behind one is not proposed; it goes in the comment's **Needs a human** section, which the QA verdict repeats.
@@ -75,7 +75,7 @@ A QA scope's description, proposed or filed:
 
 ## `qa`
 
-- `branch: "none"` on the QA scope's branch, with the stack and the browser, 90 minutes. Nothing is pushed.
+- `branch: "none"` on the QA scope's branch, with the stack and the browser. Nothing is pushed.
 - **Job 1, end to end: walk every flow in the QA scope**, as the user or API client would, creating the data each flow needs. This is the main job.
   - **UI flows** in the browser. When the QA scope's interface includes the UI, a flow a user can do in the app is a UI flow, with the API only for seeding and checking, and the UI flows go first: API calls are quicker, and done first they use up the time the UI needs.
   - **API flows** as an external client: create an API client with client credentials enabled (`bin/rails runner`, or Settings → API Clients in the app), exchange its id and secret at `https://bunny.bunny.internal/oauth/token`, call `/graphql` and `/api/...` with the bearer token. Reuse the token: issuance is limited to 12 a minute per client. Check behaviour against the contract: `api/schema.graphql` and the developer docs in `~/bunny/docs-developer`. The dev-only `DevAuthAsUser` header is for seeding data only, never in an API flow.
@@ -84,7 +84,7 @@ A QA scope's description, proposed or filed:
 - **No evidence, no defect.** A suspect that never reproduces goes in the summary's folded **Suspects, not reproduced** list, not in a comment of its own.
 - **Runner gaps are never defects.** A flow stopped by one is blocked.
 - **Known defects are matched, not reported again.** See [Duplicates](#duplicates).
-- A run that succeeds ends done (`next: "done"`): its tickets are the result, and Oscar works them like any other Bug ticket. One that fails or times out waits on Oscar.
+- A run that succeeds ends done (`next: "done"`): its tickets are the result, and Oscar works them like any other Bug ticket. One that fails or is stopped as hung waits on Oscar.
 
 ### What a `qa` run posts
 
@@ -138,9 +138,9 @@ A contract mismatch (the developer docs say one thing, the API does another) is 
 | Coupon then plan change | ❌ New: REC-9001 (High) |
 | Refund a paid invoice | ❌ Known: REC-201, still reproduces (High) |
 | Pay with a third-party gateway | ⛔ Blocked: third-party APIs unreachable |
-| ... | ⏭ Not reached (time) |
+| ... | ⏭ Not reached |
 
-When the QA scope covers the UI and the run left UI flows unwalked, a line under the head says how many: `⚠️ **UI not covered:** none of the 8 UI flows was walked.` The QA verdict lists it under **Needs a human**. The commits tested go under the table, one SHA per repo. "Not reached" keeps a short run honest, and tells `qa-plan` its QA scopes are too big.
+When the QA scope covers the UI and the run left UI flows unwalked, a line under the head says how many: `⚠️ **UI not covered:** none of the 8 UI flows was walked.` The QA verdict lists it under **Needs a human**. The commits tested go under the table, one SHA per repo. "Not reached" keeps an unfinished run honest.
 
 ### Evidence
 

@@ -13,7 +13,6 @@ This is a factory run of the `explore` task: check the ticket below against the 
 - Every repo is at `origin/{{base}}`, detached. Nothing you commit leaves the runner.
 - Evidence directory: `{{evidenceDir}}`
 - Findings path: `{{findingsPath}}`
-- Time limit: {{timeLimitMinutes}} minutes. Exploring is the cheap run before implement: aim to finish well inside it.
 
 ## Steps
 
@@ -21,7 +20,7 @@ This is a factory run of the `explore` task: check the ticket below against the 
 2. `factory-stack`: the repos and the running Bunny stack.
 3. List the ticket's claims: what it says is true now (a bug, a missing piece, a behaviour) and what it asks for.
 4. Check each claim against the code, and against the running stack where that's cheap: a `bunny-stack run api bin/rails runner` one-liner, or a spec. Give every claim its evidence: `repo/path/to/file.rb:42`, a reproduction's output, or a screenshot. Use the browser only for claims about the UI: open the page and save a screenshot to `{{evidenceDir}}/<name>.png`. Never trust the ticket's wording over the code.
-5. Map the change: the 2–3 places it would touch, across repos (models, services, routes, components, tables). Find out whether it needs a schema change or a migration, and whether it's a one-way door (a migration that drops or rewrites data, a public API, a customer-facing email, a name that ends up in stored data) or a two-way door.
+5. Map the change: the 2–3 places it would touch, across repos (models, services, routes, components, tables). Find out whether it needs a schema change or a migration, and whether it's a one-way door (a migration that drops or rewrites data, a public API, a customer-facing email, a name that ends up in stored data) or a two-way door. Exploring is the cheap run before implement: once every claim has its evidence and the change is mapped, stop looking and give the verdict.
 6. Give the verdict:
    - `easy-call`: the claims hold up, the right change is clear, nobody would disagree with any decision in it, and it's a two-way door. You'd be happy for the PR to land without Oscar weighing in first. It goes straight to implement.
    - `human-needed`: anything else. Something needs deciding first (a migration, a name, a policy, a trade-off), a claim didn't hold up, or the ticket is unclear. A one-way door is always `human-needed`. If you find yourself weighing it up, that weighing is the answer.

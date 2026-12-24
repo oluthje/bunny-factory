@@ -35,7 +35,6 @@ export const hunt: Task = {
   stack: true,
   branch: "none", // tests origin/main; nothing it commits is pushed
   base: null,
-  timeLimitMinutes: 60,
   clock: null,
   onBulkParent: false,
   reviewsBatch: false,
@@ -43,7 +42,7 @@ export const hunt: Task = {
   watch: null,
 };
 
-async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, baseShas }: RunContext): Promise<Prepared | Stop> {
+async function prepare({ step, runId, ticket, base, localDir, baseShas }: RunContext): Promise<Prepared | Stop> {
   // Read in a step: a replay after a deploy that edits the list keeps the invariant the run started with.
   const list = await step.run("read-invariants", () => fs.readFileSync(path.join(import.meta.dirname, INVARIANTS), "utf8"));
   const parsed = parseInvariants(list);
@@ -160,12 +159,12 @@ async function prepare({ step, runId, ticket, base, localDir, timeLimitMinutes, 
         const why = extracted && !extracted.ok ? extracted.error : "none";
         const head = !findings
           ? timedOut
-            ? `Timed out after ${timeLimitMinutes} minutes without writing findings.`
+            ? "Stopped as hung, without writing findings."
             : "Finished without writing findings."
           : !result
             ? `Hunted, **without readable results** (${why}). Nothing was filed from it; the findings are below.`
             : timedOut
-              ? `Timed out after ${timeLimitMinutes} minutes: the flows not reached say how far it got.`
+              ? "Stopped as hung: the flows not reached say how far it got."
               : null;
         const checkFailed = sameAs && !sameAs.ok ? sameAs.error : followUp?.passError;
         const note = result && checkFailed && filedCount

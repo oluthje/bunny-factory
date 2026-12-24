@@ -35,7 +35,6 @@ Also out of reach here: gateway declines, retries and dunning (DemoPay always su
 - Every repo is under `~/bunny`, at `origin/{{base}}`, detached, and the stack runs that code. Nothing you commit leaves the runner.
 - Evidence directory: `{{evidenceDir}}`
 - Findings path: `{{findingsPath}}`
-- Time limit: {{timeLimitMinutes}} minutes, from when you start. Leave 10 for the findings. A flow you don't reach is reported as not reached. Read the clock as `factory-rules` says before each flow. Start a flow while more than 10 are left; stop for the findings when 10 or fewer are.
 
 ## Steps
 
@@ -43,12 +42,12 @@ Also out of reach here: gateway declines, retries and dunning (DemoPay always su
 2. `factory-stack`: the repos, the running stack, login and the runner gaps.
 3. `factory-qa-risk`: the bar. Its tiers grade every failure; its three rules (customer-reachable, time by account fast forward, Expected cites its source) decide whether a failure is a defect yet; its classes are what your flows vary.
 4. `factory-capture`: screenshots and videos, and how to check them.
-5. **Plan the flows.** Start with one **baseline** flow: the plain path through the invariant's surfaces. Then, for each class the invariant lists, at least one flow that varies it, from the invariant's prose and step 3 of `factory-qa-risk`. Each flow is one end-to-end path a user or an API client takes. Order them by how likely each is to reach a Critical outcome, and give each a share of the time. Add no flow just to walk an open known defect's steps again; walk one only when the invariant's flows cross it.
+5. **Plan the flows.** Start with one **baseline** flow: the plain path through the invariant's surfaces. Then, for each class the invariant lists, at least one flow that varies it, from the invariant's prose and step 3 of `factory-qa-risk`. Each flow is one end-to-end path a user or an API client takes. Order them by how likely each is to reach a Critical outcome. The hunt is over when every planned flow is run or blocked: add one along the way only when a result points at it. Add no flow just to walk an open known defect's steps again; walk one only when the invariant's flows cross it.
 6. **Set up** what the flows need, once:
    - Data: seed it through the API or `bunny-stack run api bin/rails runner`. Seeding is setup, never a step that causes the wrong result: those go through the UI or the public API.
    - The API as an external client: an API client with client credentials (`bunny-stack run api bin/rails runner …`, or Settings → API Clients), its token from `https://bunny.bunny.internal/oauth/token` (reuse it: 12 a minute per client), then `/graphql` and `/api/...`. `DevAuthAsUser` is for seeding only.
    - Tax: install Simple Tax. Currencies: `fixed`-rate ones only. Payments: Manual Payment or DemoPay.
-7. **Run each flow**, after reading the minutes left (Run values), creating the data it needs, and check it two ways:
+7. **Run each flow**, creating the data it needs, and check it two ways:
    - **Consistency:** every surface the invariant lists agrees with the others. A disagreement is a defect with no judgment about intended behaviour.
    - **Your own arithmetic:** compute the expected number yourself from the cited source's rules, and compare every surface with it. This catches a number wrong the same way everywhere.
    - **Documents** (invoices, quotes, credit notes) are read on every surface a customer reads them from: the API (`formattedInvoice`, `formattedQuote`, `formattedCreditNote`), the portal's page, and the PDF, downloaded as the customer would from `/api/pdf/...`, its text extracted with `pdftotext`, the file kept as evidence. Compare totals, lines, tax and amount due. A number wrong only on the PDF is a defect.

@@ -33,10 +33,11 @@ Permissions stay on the command line (`--dangerously-skip-permissions` in `src/f
 
 | Skill | What it is | Tasks |
 |---|---|---|
-| `factory-rules` | The rules every run follows: headless decisions, time budget, gaps | all |
+| `factory-rules` | The rules every run follows: headless decisions, no time limit, gaps | all |
 | `factory-stack` | Reference for the Bunny stack in the runner: repos, services, specs, login, seed data, runner gaps | `implement`, `review`, `explore`, `resolve`, `fix-ci`, `qa` (its walkers), `hunt` |
 | `factory-capture` | How to take screenshots and videos (Playwright browser, with cursor and subtitles, or screen recording, with its scripts), and check them | `implement`, `qa` (its walkers), `hunt` |
 | `factory-evidence` | Before-and-after screenshots or videos for a visual change, taken as `factory-capture` says | `implement` |
+| `factory-verify` | Uses a change in the running product as its user or client would, tries what should fail, fixes what breaks, and writes the verify result the hand-off reads | `implement` |
 | `factory-code-review` | Reviews what a branch introduced, with parallel Standards, Spec and Bugs sub-agents; bugs are reported under Spec, so a review keeps its two verdicts. Started from Matt Pocock's `code-review`, which it replaced on 2026-12-24: it had no bug pass and no limit to what the branch introduced | `implement`, `review` |
 | `factory-qa-risk` | The bar: grades a reproduced failure as a defect (Critical, Core), a nitpick (Contained, Cosmetic) or an open question; the customer-reachable rule, account fast forward and "Expected cites its source"; the classes where money breaks | `hunt` |
 | `implement`, `tdd`, `codebase-design` | Matt Pocock's skills, copied from `~/development/.claude/skills` on 2026-11-18 | `implement`; `codebase-design` also `refactor-scan` |
