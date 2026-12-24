@@ -31,7 +31,7 @@ The QA tasks stand apart: they test a branch and change no code. A `qa-plan` run
 
 Starts from: the `oscar-factory:implement` label. The factory picks one of two modes:
 - **create** when the ticket's branch isn't on GitHub yet: it branches from `main`.
-- **update** when it is: it builds on the branch and acts on Oscar's feedback, with the ticket still the spec. The feedback is Oscar's unresolved review threads where Oscar has the last word, plus Oscar's PR comments and ticket comments, plus, when a `review` run queued this one, the findings it handed back (`review/findings.ts`, read from its `review findings` ticket comment). Where an item contradicts the ticket, the agent follows the item and records the conflict as a decision.
+- **update** when it is: it builds on the branch and acts on Oscar's feedback, with the ticket, and its explore spec if it has one, still the spec. The feedback is Oscar's unresolved review threads where Oscar has the last word, plus Oscar's PR comments and ticket comments, plus, when a `review` run queued this one, the findings it handed back (`review/findings.ts`, read from its `review findings` ticket comment). Where an item contradicts the ticket, the agent follows the item and records the conflict as a decision.
 
 Ends with: commits and a PR body. The factory pushes without force, opens a draft PR per newly changed repo, and replaces the body of the open ones. A repo whose branch ends with no diff from its base gets no PR (an update that reverted an earlier attempt leaves one). On an update it also posts a reply on each thread. If the run left a diff in a repo, the ticket's label becomes `oscar-factory:fix-ci`, which waits for CI before review.
 
@@ -42,7 +42,7 @@ implement/prompt.md          one prompt for both modes: {{mode}}, {{start}} and 
 ├── 3. factory-capture              how to take screenshots and videos, and check them
 │   factory-evidence             steps 1–2: classify the change, capture the "before" on origin/main
 │                                   (an update checks out origin/main to capture it, then returns)
-├── 4. implement                    the ticket as the spec; an update acts on the feedback on top of it;
+├── 4. implement                    the ticket, with any explore spec, as the spec; an update acts on the feedback on top;
 │   │                               its closing code-review is step 5's skill instead
 │   └── tdd
 │       ├── tests.md, mocking.md
@@ -182,9 +182,9 @@ resolve/prompt.md            each open PR, with why it needs the base: conflicts
 
 Starts from: the `oscar-factory:explore` label, which Oscar sets, or a `refactor-scan` run on its candidates when `fac auto-refactor` is off. It's optional: a ticket can go straight to `implement`.
 
-Ends with: findings and a verdict, and no commits. The factory posts the findings on the ticket, with any screenshots inline, as a comment tagged `explore findings`, with its open questions as question cards above them. On `easy-call` the ticket's label becomes `oscar-factory:implement`, except on a candidate (`oscar-factory:candidate`), which always waits on Oscar; on `human-needed`, a timeout or no readable verdict, it waits on Oscar.
+Ends with: findings, which hold the spec to build, a verdict, and no commits. It settles reversible choices itself and records them; it asks Oscar only about one-way doors, product choices nothing settles, and claims that didn't hold up. The spec is written as if Oscar picks each recommended option, so a yes needs no new run. `implement` follows the spec, and Oscar's later comments over it. The factory posts the findings on the ticket, with any screenshots inline, as a comment tagged `explore findings`, with its open questions as question cards above them. On `easy-call` the ticket's label becomes `oscar-factory:implement`, except on a candidate (`oscar-factory:candidate`), which always waits on Oscar; on `human-needed`, a timeout or no readable verdict, it waits on Oscar.
 
-It works on `origin/main` only (`branch: "none"`): every repo is detached, the ticket's branch is never fetched, and nothing is pushed. It gets the browser for UI claims, and 20 minutes.
+It works on `origin/main` only (`branch: "none"`): every repo is detached, the ticket's branch is never fetched, and nothing is pushed. It gets the browser for UI claims, and 40 minutes.
 
 ```
 explore/prompt.md            Oscar's comments on the ticket, and the last findings if it was explored before
@@ -192,8 +192,10 @@ explore/prompt.md            Oscar's comments on the ticket, and the last findin
 ├── 2. factory-stack
 ├── 3–5. claims, evidence, map      each claim checked against the code (file:line, a reproduction, or a
 │                                   screenshot), the 2–3 places it touches, schema change, one- or two-way door
-├── 6. verdict                      easy-call: clear, uncontested, two-way; anything else human-needed
-├── 7. the findings                 fixed headings: Verdict / Claims / Blast radius / Door / Open questions /
+├── 6. settle the design            decides what's reversible; the rest are open questions
+├── 7. the spec                     Behaviour / Approach / Interfaces and data / Tests / Out of scope / Done when
+├── 8. verdict                      easy-call: a spec and no open questions; anything else human-needed
+├── 9. the findings                 fixed headings: Verdict / Spec / Claims / Blast radius / Door / Open questions /
 │                                   Decisions (and Gaps); each open question has options and,
 │                                   whenever what the user sees differs, a side-by-side mockup
 └── Finish line                     findings written, no commits, clean git status

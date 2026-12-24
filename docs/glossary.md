@@ -30,6 +30,10 @@ _Avoid_: server, host, box, compute, sandbox
 A long-lived conversation between Oscar and an agent about one ticket, such as a candidate, held in a Slack thread on its own runner, which ends when he approves or rejects it. Grills are held one at a time: each open ticket labelled `oscar-factory:grill` has one, the **active** grill has the thread and the runner, and the rest wait in the **grill queue** in the order their tickets were filed. A grill is not a run: a run never waits for a human, and a grill does nothing but wait for one. It has no task, no trigger and no loop cap.
 _Avoid_: chat, session (the session is the agent's conversation on the runner), interview
 
+**Explore spec**:
+What to build for a ticket, written by an `explore` run after it checked the ticket against the code: the `## Spec` section of its findings comment. Optional: a ticket that goes straight to `implement` has none, and is itself the spec. `implement` follows it with the ticket, and Oscar's later comments over both.
+_Avoid_: plan, design doc, PRD
+
 **Candidate**:
 A refactor a refactor-scan run proposes, filed as its own ticket: the run files its strongest findings, at most 3, each labelled `oscar-factory:candidate` for good. With **auto-refactor** on (`fac auto-refactor`), its ticket goes straight to `implement`; off, to `explore`, which asks Oscar on the ticket, and nothing is built until he adds `oscar-factory:implement`. He turns one down by cancelling its ticket.
 _Avoid_: suggestion, opportunity, proposal

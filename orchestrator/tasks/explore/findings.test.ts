@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { factory, findingsComment as findings, oscar } from "../../test/fixtures.ts";
-import { findingsText, handOff, latestFindings, parseExploreResult } from "./findings.ts";
+import { findingsText, handOff, hasSpec, latestFindings, parseExploreResult } from "./findings.ts";
 
 describe("latestFindings", () => {
   it("finds the last findings comment and Oscar's own comments after it", () => {
@@ -54,6 +54,21 @@ describe("handOff", () => {
 
   it("waits on Oscar for every candidate, an easy call too", () => {
     expect(handOff("easy-call", true)).toBe("human");
+  });
+});
+
+describe("hasSpec", () => {
+  const spec = "## Verdict: easy-call\n\n## Spec\n\n### Behaviour\n\nShows it.\n\n### Done when\n\n- [ ] It shows.";
+
+  it("is true for a spec that reaches its Done when", () => {
+    expect(hasSpec(`${spec}\n\n## Claims\n\nTrue.`)).toBe(true);
+    expect(hasSpec(spec)).toBe(true);
+  });
+
+  it("is false for findings with no spec, or one cut off before its Done when", () => {
+    expect(hasSpec("## Verdict: human-needed\n\n## Claims\n\n### Done when\n\nNot a spec.")).toBe(false);
+    expect(hasSpec("## Spec\n\n### Behaviour\n\nShows it.")).toBe(false);
+    expect(hasSpec("## Spec\n\n### Done when\n\n## Claims\n\nTrue.")).toBe(false);
   });
 });
 

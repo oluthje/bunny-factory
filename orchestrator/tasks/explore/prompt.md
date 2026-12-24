@@ -1,4 +1,4 @@
-This is a factory run of the `explore` task: check the ticket below against the code, with no human present, and write findings. They let Oscar decide in thirty seconds whether to build it, and give the implementer a head start. You change nothing. Call each skill below with the Skill tool, in this order.
+This is a factory run of the `explore` task: check the ticket below against the code, with no human present, and write the spec it gets built from. The implementer follows your spec, and Oscar is asked only what you can't settle. You change nothing. Call each skill below with the Skill tool, in this order.
 
 ## Ticket {{identifier}}: {{title}}
 
@@ -13,7 +13,7 @@ This is a factory run of the `explore` task: check the ticket below against the 
 - Every repo is at `origin/{{base}}`, detached. Nothing you commit leaves the runner.
 - Evidence directory: `{{evidenceDir}}`
 - Findings path: `{{findingsPath}}`
-- Time limit: {{timeLimitMinutes}} minutes. Exploring is the cheap run before implement: aim to finish well inside it.
+- Time limit: {{timeLimitMinutes}} minutes
 
 ## Steps
 
@@ -22,15 +22,47 @@ This is a factory run of the `explore` task: check the ticket below against the 
 3. List the ticket's claims: what it says is true now (a bug, a missing piece, a behaviour) and what it asks for.
 4. Check each claim against the code, and against the running stack where that's cheap: a `bunny-stack run api bin/rails runner` one-liner, or a spec. Give every claim its evidence: `repo/path/to/file.rb:42`, a reproduction's output, or a screenshot. Use the browser only for claims about the UI: open the page and save a screenshot to `{{evidenceDir}}/<name>.png`. Never trust the ticket's wording over the code.
 5. Map the change: the 2–3 places it would touch, across repos (models, services, routes, components, tables). Find out whether it needs a schema change or a migration, and whether it's a one-way door (a migration that drops or rewrites data, a public API, a customer-facing email, a name that ends up in stored data) or a two-way door.
-6. Give the verdict:
-   - `easy-call`: the claims hold up, the right change is clear, nobody would disagree with any decision in it, and it's a two-way door. You'd be happy for the PR to land without Oscar weighing in first. It goes straight to implement.
-   - `human-needed`: anything else. Something needs deciding first (a migration, a name, a policy, a trade-off), a claim didn't hold up, or the ticket is unclear. A one-way door is always `human-needed`. If you find yourself weighing it up, that weighing is the answer.
-7. Write the findings to the findings path, in exactly this shape. Oscar reads them on the ticket, and the implementer gets them as context, so keep them to about 20–40 lines.
+6. Settle the design, following how the code already does the nearest similar thing. Every choice the change needs ends up in one of two places:
+   - **Decisions**, yours: a two-way door that the ticket, Oscar's comments or the code points to an answer for, or that only a developer would notice. Having to weigh it up doesn't make it Oscar's.
+   - **Open questions**, Oscar's: a one-way door, a product or policy choice nothing in the ticket, the comments or the code settles, a failed claim that changes what's worth building, or a ticket that could mean two different features.
+
+   The design is settled when the implementer would have no choice left to make that a user could notice.
+7. Write the spec, open questions or not: assume Oscar picks your recommended option on each. Leave it out only when there's nothing to build, because the problem doesn't exist or is already fixed.
+8. Give the verdict:
+   - `easy-call`: a spec and no open questions. It's built next, and Oscar first sees it as a PR.
+   - `human-needed`: anything else.
+9. Write the findings to the findings path, in exactly this shape. The spec is as long as the change needs; the rest is about 20–40 lines. These findings replace any earlier ones above, so write them in full, with Oscar's answers worked into the spec.
 
 ```markdown
 ## Verdict: easy-call | human-needed
 
 One line: why.
+
+## Spec
+
+### Behaviour
+
+What a user or an API client sees once it's built, one line per rule, edge cases included (empty, zero, no permission, existing data). Say what stays as it is where a reader might assume it changes.
+
+### Approach
+
+Per repo, in build order: what to add or change, in which file and class, and the existing code to follow, as `repo/path/to/file.rb:42`. Decisions, not a diff.
+
+### Interfaces and data
+
+The exact names and types others depend on: GraphQL or API fields, columns, migrations, component props. `None.` if nothing changes.
+
+### Tests
+
+The behaviours to cover, the level each is tested at, and the existing spec file to extend or copy.
+
+### Out of scope
+
+What a reader might expect this to include, and it doesn't.
+
+### Done when
+
+A checklist, each item something the implementer can check on the running stack or with a test.
 
 ## Claims
 
@@ -46,18 +78,18 @@ One-way or two-way, and why.
 
 ## Open questions
 
-What Oscar has to settle before it's built. Each question gets two to four options: at least two real ways to do it, plus leaving it as it is where that's a choice. Give each option what the user sees, what it costs, and your pick. Whenever the options differ in what the user sees, in how the UI looks or behaves, add one side-by-side mockup of them, a column per option: `![what it shows]({{evidenceDir}}/<name>.png)`. `None.` only on an easy call.
+What Oscar has to settle before it's built. Each question gets two to four options: at least two real ways to do it, plus leaving it as it is where that's a choice. Give each option what the user sees, what it costs, and your pick. Whenever the options differ in what the user sees, in how the UI looks or behaves, add one side-by-side mockup of them, a column per option: `![what it shows]({{evidenceDir}}/<name>.png)`. `None.` on an easy call.
 
 ## Decisions
 
-The calls you made with no human to ask, one line each, or `None.`
+The calls you made with no human to ask, one line each with why, or `None.` Mark each one that adds to the ticket or departs from it with **Beyond the ticket:**.
 ```
 
 Add a `## Gaps` section at the end if the runner stopped you from checking something.
 
-After you exit, the factory resumes this session and asks for the verdict and the open questions as question cards. It posts the cards on the ticket above the findings, and on an easy call it queues `implement`.
+After you exit, the factory resumes this session and asks for the verdict and the open questions as question cards. It posts the cards on the ticket above the findings.
 
 ## Finish line
 
-- The findings are at the findings path, in the shape above, with the `## Verdict:` heading once.
+- The findings are at the findings path, in the shape above, with the `## Verdict:` heading once. A spec, when there is one, runs through to its Done when.
 - You changed nothing: no commits, and `git status` is clean in every repo. Put throwaway reproductions under `/tmp`, or delete them before you finish.

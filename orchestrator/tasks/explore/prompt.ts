@@ -13,7 +13,7 @@ export function renderThread(comments: readonly TicketComment[]): string {
   const mine = comments.filter(isOscars);
   const sections = [
     latest
-      ? `## Earlier findings\n\nThe last explore run on this ticket. Build on it: check what Oscar's comments since then settle or change, and re-check its claims against the code as it is now.\n\n${findingsBlock(latest.findings)}`
+      ? `## Earlier findings\n\nThe last explore run on this ticket. Build on it: check what Oscar's comments since then settle or change, and re-check its claims and its spec against the code as it is now.\n\n${findingsBlock(latest.findings)}`
       : null,
     mine.length ? `## Oscar's comments\n\nOldest first. They refine the ticket: where one contradicts the description, the comment is newer.\n\n${mine.map((c) => dated(c)).join("\n\n")}` : null,
   ].filter((s): s is string => s !== null);

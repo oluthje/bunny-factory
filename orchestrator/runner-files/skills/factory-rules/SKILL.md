@@ -7,7 +7,7 @@ description: The rules every factory run follows, whatever its task: no human pr
 
 No human answers during a run. Wherever a skill tells you to ask or confirm with the user, make the call yourself and record it as a **decision**: one line with the question, your choice and why. The run's output (the PR body, or the review) has a **Decisions** list; the task says where. The human reads the decisions instead of being asked.
 
-The ticket in the prompt is the spec. A skill that looks for a spec or an issue tracker gets the ticket.
+The ticket in the prompt is the spec, with whatever the prompt adds to it. A skill that looks for a spec or an issue tracker gets that.
 
 ## Time budget
 

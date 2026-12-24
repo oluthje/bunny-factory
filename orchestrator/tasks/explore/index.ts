@@ -1,6 +1,6 @@
-// `explore` checks the ticket against the code on the run's base (origin/main, or a bulk branch), read-only, and ends with findings and
-// a verdict. The factory posts the findings on the ticket, tagged so a later explore run and
-// implement can find them, and the verdict picks the next label: an easy call queues implement,
+// `explore` checks the ticket against the code on the run's base (origin/main, or a bulk branch), read-only, and ends with findings,
+// which hold the spec to build, and a verdict. The factory posts the findings on the ticket, tagged so
+// a later explore run and implement can find them, and the verdict picks the next label: an easy call queues implement,
 // except on a candidate, which always waits on Oscar.
 // It gets the browser for UI claims and a short time limit. The tree of its prompt is in tasks/README.md.
 import { questionReport } from "../../src/questions.ts";
@@ -9,7 +9,7 @@ import { CANDIDATE_LABEL, taskLabel } from "../../src/labels.ts";
 import { ticketComments } from "../../src/linear.ts";
 import { inlineEvidence } from "../../src/logic.ts";
 import { finish, passResult, type Outcome, type Prepared, type RunContext, type Task } from "../../src/task.ts";
-import { exploreResultJsonSchema, FINDINGS_TAG, handOff, parseExploreResult, verdictRetryPrompt } from "./findings.ts";
+import { exploreResultJsonSchema, FINDINGS_TAG, handOff, hasSpec, parseExploreResult, verdictRetryPrompt } from "./findings.ts";
 import { FINDINGS, promptVars, renderThread } from "./prompt.ts";
 
 export const explore: Task = {
@@ -19,7 +19,7 @@ export const explore: Task = {
   stack: true,
   branch: "none",
   base: null,
-  timeLimitMinutes: 20,
+  timeLimitMinutes: 40,
   clock: null,
   onBulkParent: false,
   reviewsBatch: false,
@@ -62,11 +62,13 @@ async function prepare({ step, runId, ticket, localDir, timeLimitMinutes }: RunC
           : verdict === "easy-call"
             ? `Explored: **easy call**.${candidate ? ` To build it, add \`${taskLabel("implement")}\`; to turn it down, cancel the ticket and say why in a comment.` : ""}`
             : verdict === "human-needed"
-              ? `Explored: Answer, then add \`${taskLabel("implement")}\`.`
+              ? questions.length && hasSpec(findings)
+                ? `Explored: The spec assumes yes to each question. Answer where you'd pick otherwise, then add \`${taskLabel("implement")}\`.`
+                : `Explored: Answer, then add \`${taskLabel("implement")}\`.`
               : `Explored, **without a readable verdict** (${extracted && !extracted.ok ? extracted.error : "no verdict"}). Read it as needing Oscar.`;
       // Fold the findings once the cards carry what Oscar must answer, or nothing waits on him.
       const fold = !timedOut && (verdict === "easy-call" || questions.length > 0);
-      const report = findings ? questionReport({ head, questions, title: "Full findings", body: findings, fold }) : head;
+      const report = findings ? questionReport({ head, questions, title: "Spec and findings", body: findings, fold }) : head;
 
       // Screenshots to Linear, shown inline in the findings and the cards.
       const evidence = await step.run("publish-evidence", () => publishEvidence(localDir, report));

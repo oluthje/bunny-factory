@@ -1,36 +1,62 @@
-// implement's placeholders in prompt.md: create or update mode, an update's feedback, a create's
-// thread (Oscar's ticket comments and any explore findings), and where to write the PR body.
+// implement's placeholders in prompt.md: create or update mode, an update's feedback, the ticket's
+// thread (any explore spec, and on a create Oscar's comments), and where to write the PR body.
 // Pure: no I/O, so it is unit-tested in prompt.test.ts.
 import { dated, type TicketComment } from "../../src/comments.ts";
 import { artifact } from "../../src/runner-paths.ts";
-import { findingsBlock, isOscars, latestFindings } from "../explore/findings.ts";
+import { findingsBlock, findingsText, hasSpec, isOscars, latestFindings } from "../explore/findings.ts";
 
 /** Where the agent writes the PR body. */
 export const PR_BODY = artifact("pr-body.md");
 
+const SPEC_INTRO =
+  "Written by an explore run that checked the ticket against the code. The ticket is built when the spec's Behaviour holds and every Done when item passes. An open question Oscar hasn't answered takes its recommended option, which the spec already assumes. The Approach predates the code: where the code proves it wrong, keep the Behaviour, change the Approach, and record a decision. Carry each decision marked **Beyond the ticket:** into the PR body as asked for by the explore spec: the review run sees only the ticket and the PR body.";
+
+const FINDINGS_INTRO =
+  "Context, not the spec: what an explore run found when it checked this ticket against the code. Start from its evidence and blast radius instead of rediscovering them.";
+
+/** The findings section: the spec to follow when they hold one, context when they don't. */
+function findingsSection(findings: TicketComment): string {
+  return hasSpec(findingsText(findings.body))
+    ? `## Explore spec\n\n${SPEC_INTRO}\n\n${findingsBlock(findings)}`
+    : `## Explore findings\n\n${FINDINGS_INTRO}\n\n${findingsBlock(findings)}`;
+}
+
 /**
- * For a run that creates: the ticket's thread so far, or "" when it has none. That is Oscar's
- * comments, which refine the ticket, and the latest explore findings if it was explored. Comments
- * before the findings are ones the explore run saw; those after them answer its open questions.
- * Oscar's comments outrank the description where they contradict it (they're newer, as explore
- * reads them too), and outrank the findings.
+ * For a run that creates: the ticket's thread so far, or "" when it has none, as on a ticket that
+ * went straight to implement. That is the latest explore findings if it was explored, whose spec is
+ * what gets built, and Oscar's comments. Comments before the findings are ones the explore run saw
+ * and worked in; those after them answer its open questions. prompt.md says which wins.
  */
 export function renderThread(comments: readonly TicketComment[]): string {
   const latest = latestFindings(comments);
-  const mine = comments.filter(isOscars);
   const sections: string[] = [];
-  if (latest) {
+  if (latest) sections.push(findingsSection(latest.findings));
+
+  const answers = latest ? latest.answers : [];
+  const refinements = comments.filter((c) => isOscars(c) && !answers.includes(c));
+  const list = (cs: readonly TicketComment[]) => cs.map((c) => dated(c)).join("\n\n");
+  if (refinements.length) {
+    const seen = latest ? " The explore run read these before it wrote the findings above." : "";
     sections.push(
-      `## Explore findings\n\nContext, not the spec: what an explore run found when it checked this ticket against the code. Start from its evidence and blast radius instead of rediscovering them.\n\n${findingsBlock(latest.findings)}`,
+      `## Oscar's comments\n\nOldest first.${seen}\n\n${list(refinements)}`,
     );
   }
-  if (mine.length) {
-    const since = latest ? ` Those dated after the findings (${latest.findings.createdAt.slice(0, 10)}) answer their open questions; where one contradicts the findings, follow the comment.` : "";
+  if (answers.length) {
     sections.push(
-      `## Oscar's comments\n\nOldest first. They refine the ticket: where one contradicts the description, follow the comment, which is newer, and record it as a decision.${since}\n\n${mine.map((c) => dated(c)).join("\n\n")}`,
+      `## Oscar's answers\n\nOldest first. Oscar's comments since the explore run.\n\n${list(answers)}`,
     );
   }
   return sections.join("\n\n");
+}
+
+/**
+ * For a run that updates: the explore spec, or "" when the ticket has none. Oscar's comments are
+ * in the feedback section.
+ */
+export function renderSpec(comments: readonly TicketComment[]): string {
+  const latest = latestFindings(comments);
+  if (!latest || !hasSpec(findingsText(latest.findings.body))) return "";
+  return `${findingsSection(latest.findings)}\n\nWhere an earlier ticket comment under the feedback chose differently from this spec, the branch already has Oscar's choice: keep it.`;
 }
 
 /**
@@ -45,8 +71,8 @@ export function reviewNext(skipReview: "ticket" | "parent" | null): string {
 
 /**
  * `feedback` is null when the run creates (no branch on GitHub yet), or the rendered feedback
- * section when it builds on the ticket's existing branch. `thread` is `renderThread`'s output, for a
- * create. `skipReview` is as `reviewNext` takes it.
+ * section when it builds on the ticket's existing branch. `thread` is `renderThread`'s output for a
+ * create, or `renderSpec`'s for an update. `skipReview` is as `reviewNext` takes it.
  */
 export function promptVars(args: { feedback: string | null; thread: string; base: string; skipReview: "ticket" | "parent" | null }): Record<string, string> {
   const { feedback, thread, base, skipReview } = args;
