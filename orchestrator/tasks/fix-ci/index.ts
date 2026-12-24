@@ -53,7 +53,7 @@ async function prepare({ step, runId, ticket, branch, base, heads, openPrs, time
     if (!from) {
       const skipped = skipReviewFrom({ ...gate, implementTimedOut: false });
       const why = skipped
-        ? ` \`${SKIP_REVIEW_LABEL}\` is on ${skipped === "ticket" ? "the ticket" : "its parent"}, but the last implement run hit its time limit, so its own \`code-review\` may not have run.`
+        ? ` \`${SKIP_REVIEW_LABEL}\` is on ${skipped === "ticket" ? "the ticket" : "its parent"}, but the last implement run hit its time limit, so its own \`factory-code-review\` may not have run.`
         : "";
       return stop(`${text}\n\nHanding to review.${why}`, { status: "succeeded", next: "review" });
     }

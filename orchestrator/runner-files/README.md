@@ -33,27 +33,27 @@ Permissions stay on the command line (`--dangerously-skip-permissions` in `src/f
 
 | Skill | What it is | Tasks |
 |---|---|---|
-| `factory-rules` | The rules every run follows: headless decisions, time budget, fixed point, gaps | all |
+| `factory-rules` | The rules every run follows: headless decisions, time budget, gaps | all |
 | `factory-stack` | Reference for the Bunny stack in the runner: repos, services, specs, login, seed data, runner gaps | `implement`, `review`, `explore`, `resolve`, `fix-ci`, `qa` (its walkers), `hunt` |
 | `factory-capture` | How to take screenshots and videos (Playwright browser, with cursor and subtitles, or screen recording, with its scripts), and check them | `implement`, `qa` (its walkers), `hunt` |
 | `factory-evidence` | Before-and-after screenshots or videos for a visual change, taken as `factory-capture` says | `implement` |
+| `factory-code-review` | Reviews what a branch introduced, with parallel Standards, Spec and Bugs sub-agents; bugs are reported under Spec, so a review keeps its two verdicts. Started from Matt Pocock's `code-review`, which it replaced on 2026-12-24: it had no bug pass and no limit to what the branch introduced | `implement`, `review` |
 | `factory-qa-risk` | The bar: grades a reproduced failure as a defect (Critical, Core), a nitpick (Contained, Cosmetic) or an open question; the customer-reachable rule, account fast forward and "Expected cites its source"; the classes where money breaks | `hunt` |
 | `implement`, `tdd`, `codebase-design` | Matt Pocock's skills, copied from `~/development/.claude/skills` on 2026-11-18 | `implement`; `codebase-design` also `refactor-scan` |
-| `code-review` | Matt Pocock's, same copy | `implement`, `review` |
 | `refactor-codebase` | Oscar's own, copied unchanged from `~/development/.claude/skills` on 2026-12-08, with its `SMELLS.md` and `HTML-REPORT.md`. It has no upstream, so `skills-lock.json` has no entry for it | `refactor-scan` |
 | `grill-visual` | Oscar's own, copied unchanged from `~/development/.claude/skills` on 2026-12-08, with its `REPOS.md` and `template.html`. It has no upstream, so `skills-lock.json` has no entry for it | none: a grill's session |
 | `grilling` | Matt Pocock's, which `grill-visual` calls; copied unchanged from `~/development/.claude/skills` on 2026-12-08 (`skills-lock.json` has the commit) | none: a grill's session |
 | `to-spec`, `to-tickets` | Matt Pocock's (`skills/engineering/` in `mattpocock/skills`), copied unchanged from `~/development/.claude/skills` on 2026-12-08. `skills-lock.json` has no entry for them: the source's own lock records no commit | none: a grill's session, in the approve sequence |
 | `pr` | Dex Horthy's `show-me`, via `~/development/.claude/skills/pr` (see its `CREDITS.md`) | `implement` |
 
-The `factory-` skills are ours. The others, `refactor-codebase` and `grill-visual` included, are **read-only copies**: refresh them from source, never edit them. To change how one behaves in a run, say so in the task's prompt, at the step that calls it (as `implement`'s prompt does to run `implement`'s closing `code-review` as a step of its own).
+The `factory-` skills are ours. The others, `refactor-codebase` and `grill-visual` included, are **read-only copies**: refresh them from source, never edit them. To change how one behaves in a run, say so in the task's prompt, at the step that calls it (as `implement`'s prompt does to run `factory-code-review` where `implement` calls `code-review`).
 
 ## Wrapping a read-only skill
 
 When the change is more than a line or two, or several tasks need the same change, wrap the skill instead: a `factory-<skill>` skill that calls the read-only one with the Skill tool and says what to do differently.
 
 - One level only: a wrapper calls the skill it wraps and nothing else, and nothing wraps a wrapper.
-- The task ships both, and the prompt names both at the step ("call `factory-code-review`, which wraps `code-review`"). The task's tree in `tasks/README.md` shows the wrapped skill under the wrapper.
+- The task ships both, and the prompt names both at the step ("call `factory-tdd`, which wraps `tdd`"). The task's tree in `tasks/README.md` shows the wrapped skill under the wrapper.
 
 ## Adding a skill
 

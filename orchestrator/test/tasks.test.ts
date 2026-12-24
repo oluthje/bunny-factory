@@ -65,15 +65,15 @@ describe("taskFromLabels", () => {
 });
 
 describe("skillsFor", () => {
-  it("ships implement the rules, the stack, capture, evidence, implement and what it calls, code-review and pr", () => {
+  it("ships implement the rules, the stack, capture, evidence, implement and what it calls, factory-code-review and pr", () => {
     expect(skillsFor("implement")).toEqual([
       "factory-rules", "factory-stack", "factory-capture", "factory-evidence", "implement", "tdd", "codebase-design",
-      "code-review", "pr",
+      "factory-code-review", "pr",
     ]);
   });
 
-  it("ships review the rules, the stack for running specs, and code-review: no evidence, no PR body", () => {
-    expect(skillsFor("review")).toEqual(["factory-rules", "factory-stack", "code-review"]);
+  it("ships review the rules, the stack for running specs, and factory-code-review: no evidence, no PR body", () => {
+    expect(skillsFor("review")).toEqual(["factory-rules", "factory-stack", "factory-code-review"]);
   });
 });
 

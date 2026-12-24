@@ -12,7 +12,7 @@ describe("implement's prompt", () => {
   });
 
   it("has implement review and fix its own work as a numbered step", () => {
-    expect(render()).toMatch(/^5\. `code-review`/m);
+    expect(render()).toMatch(/^5\. `factory-code-review`/m);
   });
 
   it("renders create mode with no feedback section", () => {

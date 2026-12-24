@@ -2,7 +2,7 @@
 // a bulk branch) and opens draft PRs into it;
 // with one, it builds on the branch with Oscar's feedback and replies on Oscar's review threads,
 // and with the findings a review handed back when that review queued the run (tasks/review/findings.ts).
-// It reviews and fixes its own work with `code-review`, and ends with commits and a PR body.
+// It reviews and fixes its own work with `factory-code-review`, and ends with commits and a PR body.
 // The tree of its prompt is in tasks/README.md.
 import { isBulkBranch } from "../../src/bulk.ts";
 import { config } from "../../src/config.ts";
@@ -30,7 +30,7 @@ export const implement: Task = {
     "implement",
     "tdd", // called by implement
     "codebase-design", // called by tdd
-    "code-review",
+    "factory-code-review",
     "pr",
   ],
   docs: ["pr-guide.md"], // read at step 7, with the pr skill
