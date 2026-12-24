@@ -20,18 +20,19 @@ This is a factory run of the `explore` task: check the ticket below against the 
 1. `factory-rules`: the rules for the whole run. Your findings are the run's output, so the Decisions list and any Gaps go in them.
 2. `factory-stack`: the repos and the running Bunny stack.
 3. List the ticket's claims: what it says is true now (a bug, a missing piece, a behaviour) and what it asks for.
-4. Check each claim against the code, and against the running stack where that's cheap: a `bunny-stack run api bin/rails runner` one-liner, or a spec. Give every claim its evidence: `repo/path/to/file.rb:42`, a reproduction's output, or a screenshot. Use the browser only for claims about the UI: open the page and save a screenshot to `{{evidenceDir}}/<name>.png`. Never trust the ticket's wording over the code.
-5. Map the change: the 2–3 places it would touch, across repos (models, services, routes, components, tables). Find out whether it needs a schema change or a migration, and whether it's a one-way door (a migration that drops or rewrites data, a public API, a customer-facing email, a name that ends up in stored data) or a two-way door.
-6. Settle the design, following how the code already does the nearest similar thing. Every choice the change needs ends up in one of two places:
+4. In each repo the ticket touches, read `CLAUDE.md` and the docs it points at for this kind of work. They say what the product should do, what is already decided, and which repo a fix belongs in. Cite the line that settles a claim. Behaviour that is as decided isn't a bug: that claim fails.
+5. Check each claim against the code, and against the running stack where that's cheap: a `bunny-stack run api bin/rails runner` one-liner, or a spec. Give every claim its evidence: `repo/path/to/file.rb:42`, a reproduction's output, or a screenshot. Use the browser only for claims about the UI: open the page and save a screenshot to `{{evidenceDir}}/<name>.png`. Never trust the ticket's wording over the code.
+6. Map the change: the 2–3 places it would touch, across repos (models, services, routes, components, tables). Find out whether it needs a schema change or a migration, and whether it's a one-way door (a migration that drops or rewrites data, a public API, a customer-facing email, a name that ends up in stored data) or a two-way door.
+7. Settle the design, following how the code already does the nearest similar thing. Every choice the change needs ends up in one of two places:
    - **Decisions**, yours: a two-way door that the ticket, Oscar's comments or the code points to an answer for, or that only a developer would notice. Having to weigh it up doesn't make it Oscar's.
    - **Open questions**, Oscar's: a one-way door, a product or policy choice nothing in the ticket, the comments or the code settles, a failed claim that changes what's worth building, or a ticket that could mean two different features.
 
    The design is settled when the implementer would have no choice left to make that a user could notice.
-7. Write the spec, open questions or not: assume Oscar picks your recommended option on each. Leave it out only when there's nothing to build, because the problem doesn't exist or is already fixed.
-8. Give the verdict:
+8. Write the spec, open questions or not: assume Oscar picks your recommended option on each. Leave it out only when there's nothing to build, because the problem doesn't exist or is already fixed.
+9. Give the verdict:
    - `easy-call`: a spec and no open questions. It's built next, and Oscar first sees it as a PR.
    - `human-needed`: anything else.
-9. Write the findings to the findings path, in exactly this shape. The spec is as long as the change needs; the rest is about 20–40 lines. These findings replace any earlier ones above, so write them in full, with Oscar's answers worked into the spec.
+10. Write the findings to the findings path, in exactly this shape. The spec is as long as the change needs; the rest is about 20–40 lines. These findings replace any earlier ones above, so write them in full, with Oscar's answers worked into the spec.
 
 ```markdown
 ## Verdict: easy-call | human-needed
