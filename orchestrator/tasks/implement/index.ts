@@ -2,7 +2,9 @@
 // a bulk branch) and opens draft PRs into it;
 // with one, it builds on the branch with Oscar's feedback and replies on Oscar's review threads,
 // and with the findings a review handed back when that review queued the run (tasks/review/findings.ts).
-// It reviews and fixes its own work with `factory-code-review`, and ends with commits and a PR body.
+// It uses its own change with `factory-verify` and reviews it with `factory-code-review`, fixing what
+// either finds, and ends with commits, a PR body and a verify result; a change it left broken waits on
+// Oscar instead of going on to CI (verify.ts). It has no time limit: it works until it's finished.
 // The tree of its prompt is in tasks/README.md.
 import { isBulkBranch } from "../../src/bulk.ts";
 import { config } from "../../src/config.ts";
@@ -20,6 +22,7 @@ import { renderFeedback } from "./feedback.ts";
 import { prBody, prTitle } from "./pr.ts";
 import { PR_BODY, promptVars, renderThread } from "./prompt.ts";
 import { parseThreadReplies, replyBody, replyRetryPrompt, threadRepliesJsonSchema } from "./replies.ts";
+import { heldReason, implementHandOff, parseVerifyVerdict, VERIFY_FAILURE_TAG, VERIFY_RESULT, verifyFailureFold, verifyFailureToFix } from "./verify.ts";
 
 export const implement: Task = {
   skills: [
@@ -30,10 +33,11 @@ export const implement: Task = {
     "implement",
     "tdd", // called by implement
     "codebase-design", // called by tdd
+    "factory-verify",
     "factory-code-review",
     "pr",
   ],
-  docs: ["pr-guide.md"], // read at step 7, with the pr skill
+  docs: ["pr-guide.md"], // read at step 8, with the pr skill
   browser: true,
   stack: true,
   branch: "optional",
@@ -46,23 +50,25 @@ export const implement: Task = {
   watch: null,
 };
 
-async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitMinutes, heads, openPrs }: RunContext): Promise<Prepared> {
+async function prepare({ step, runId, ticket, branch, base, localDir, heads, openPrs }: RunContext): Promise<Prepared> {
   const openUrls = Object.values(openPrs);
 
   // An update's feedback, acted on with the ticket still the spec: Oscar's review threads waiting
-  // on the factory, PR comments and ticket comments, and review's findings when review queued the
-  // run. "New" means since the ticket's previous run finished. The step's return keeps its shape.
+  // on the factory, PR comments and ticket comments, review's findings when review queued the run,
+  // and what the run before it left broken. "New" means since the ticket's previous run finished. The step's return keeps its shape.
   const updating = Object.keys(heads).length > 0;
   const feedback = updating
     ? await step.run("gather-feedback", async () => {
         const comments = await ticketComments(ticket.id);
+        const runs = ticketRuns(ticket.id);
         return renderFeedback({
           threads: (await Promise.all(openUrls.map(reviewThreads))).flat(),
           prComments: (await Promise.all(openUrls.map(prComments))).flat(),
           ticketComments: comments,
           since: lastFinishedAt(ticket.id, runId),
           viewer: await viewerLogin(),
-          reviewFindings: handedOffBy(ticketRuns(ticket.id), "implement") === "review" ? latestReviewFindings(comments) : null,
+          reviewFindings: handedOffBy(runs, "implement") === "review" ? latestReviewFindings(comments) : null,
+          verifyFailure: verifyFailureToFix(runs, comments),
         });
       })
     : null;
@@ -73,7 +79,7 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
   // The step keeps its old id: its return is still a string (coding standards, rule 9).
   const thread = updating ? "" : await step.run("gather-findings", async () => renderThread(await ticketComments(ticket.id)));
 
-  // Whether a review run follows, for step 5: fix-ci decides the same from the same labels (its
+  // Whether a review run follows, for step 6: fix-ci decides the same from the same labels (its
   // gates.ts), and reviews anyway after a run that timed out, which this run can't know yet.
   const skipReview = await step.run("read-skip-review", async () =>
     skipReviewFrom({ bulkParent: isBulkBranch(branch), labels: ticket.labels, parentLabels: (await ticketParent(ticket.id))?.labels ?? [], implementTimedOut: false }),
@@ -81,7 +87,7 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
 
   return {
     vars: promptVars({ feedback: feedback?.markdown ?? null, thread, base, skipReview }),
-    outputs: { prBody: PR_BODY },
+    outputs: { prBody: PR_BODY, verify: VERIFY_RESULT },
     inputs: {},
     followUp: null,
     // One reply per review thread the update was given.
@@ -136,7 +142,12 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
       // Report back on the ticket, with the evidence inline, and hand off.
       const status = changed.length > 0 ? "succeeded" : timedOut ? "timed_out" : "no_changes";
       await step.run("report", async () => {
+        // A change to hold or hand on: a run that changed nothing waits on Oscar for that instead.
+        const verdict = parseVerifyVerdict(files.verify ?? "");
+        const broken = changed.length > 0 && verdict === "broken";
         const lines = [
+          changed.length > 0 ? heldReason(verdict) : null,
+          broken ? verifyFailureFold(files.verify!) : null,
           prs.opened.length ? `Opened ${prs.opened.map(prRef).join(", ")} as ${config.draftPrs ? "drafts" : "PRs"}.` : null,
           prs.updated.length ? `Updated ${prs.updated.map(prRef).join(", ")}.` : null,
           commits ? `Pushed ${plural(commits, "commit")}.` : null,
@@ -147,16 +158,23 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
           passError ? `⚠️ No thread replies: ${passError}` : null,
           pushed.length === 0
             ? timedOut
-              ? `Timed out after ${timeLimitMinutes} minutes with no commits.`
+              ? "Stopped with no commits: Claude hung and never finished."
               : "Finished without committing any changes."
             : null,
           // With PRs, the body lives there; without, it explains what happened.
           prUrls.length > 0 ? null : agentBody.trim(),
           evidence.linearMarkdown,
         ].filter((l): l is string => Boolean(l));
-        // New commits always get a review, whether they opened the PR or updated it, once CI is green:
-        // fix-ci waits for it, and fixes it when it's red.
-        await finish({ runId, ticketId: ticket.id, end: { status, next: changed.length > 0 ? "fix-ci" : "human" }, text: lines.join("\n\n"), record: { prUrls } });
+        // New commits that work always get a review, whether they opened the PR or updated it, once CI
+        // is green: fix-ci waits for it, and fixes it when it's red.
+        await finish({
+          runId,
+          ticketId: ticket.id,
+          end: { status, next: implementHandOff(changed.length > 0, verdict) },
+          text: lines.join("\n\n"),
+          record: { prUrls },
+          tag: broken ? VERIFY_FAILURE_TAG : undefined,
+        });
       });
       return { status, prUrls };
     },

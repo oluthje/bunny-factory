@@ -4,7 +4,7 @@
 // explore's. Pure: no I/O, so it is unit-tested in findings.test.ts.
 import type { TicketComment } from "../../src/comments.ts";
 import { hasCommentTag } from "../../src/logic.ts";
-import { collapsed } from "../../src/questions.ts";
+import { collapsed, uncollapsed } from "../../src/questions.ts";
 import type { Next, PastRun } from "../../src/transitions.ts";
 import type { Finding } from "./review.ts";
 
@@ -87,11 +87,5 @@ export function findingsFold(findings: readonly Finding[]): string {
  */
 export function latestReviewFindings(comments: readonly TicketComment[]): string | null {
   const c = comments.findLast((c) => hasCommentTag(c.body, REVIEW_FINDINGS_TAG));
-  if (!c) return null;
-  const open = `+++ ${TITLE}\n`;
-  const at = c.body.indexOf(open);
-  if (at === -1) return null;
-  const rest = c.body.slice(at + open.length);
-  const close = rest.search(/^\+\+\+$/m);
-  return (close === -1 ? rest : rest.slice(0, close)).trim() || null;
+  return c ? uncollapsed(TITLE, c.body) : null;
 }

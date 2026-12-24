@@ -9,6 +9,7 @@
 // on Oscar's review instead of merge; the
 // bulk-batches sweep (src/sweeps/bulk-batches.ts) queues it there once every sub-ticket is closed. The tree of its prompt is in tasks/README.md.
 import { isBulkBranch } from "../../src/bulk.ts";
+import { config } from "../../src/config.ts";
 import { ticketRuns } from "../../src/db/index.ts";
 import { subTickets } from "../../src/linear.ts";
 import { questionReport } from "../../src/questions.ts";
@@ -37,7 +38,7 @@ export const review: Task = {
   stack: true,
   branch: "required",
   base: null,
-  timeLimitMinutes: null,
+  timeLimitMinutes: config.claudeTimeoutMinutes,
   clock: null,
   onBulkParent: true, // reviews the whole batch, on the PR from a bulk parent's branch into main
   reviewsBatch: true,

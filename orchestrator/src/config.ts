@@ -41,7 +41,7 @@ export const config = {
 
   snapshot: () => required("FACTORY_SNAPSHOT"),
   claudeSecret: process.env.CLAUDE_SECRET ?? "claude-oauth-token",
-  /** How long Claude may run before the factory gives up. */
+  /** How long Claude may run in a task that takes its time limit from here (review). */
   claudeTimeoutMinutes: Number(process.env.CLAUDE_TIMEOUT_MINUTES ?? 60),
   /**
    * The most runs in flight at once, across all tickets. Each runner takes the snapshot's 4 vCPU and

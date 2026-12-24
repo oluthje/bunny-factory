@@ -10,7 +10,7 @@ Your brief names the flows, your evidence prefix and the time to report by. Chec
 2. Read `/tmp/qa-notes.md` if it exists (login link, API client credentials, seeded data and ids) and reuse what fits.
 3. **Walk each flow** start to finish, in the brief's order, creating the data it needs. Reuse data from an earlier flow in your brief when it fits.
    - **UI flows** in the browser. The API only seeds data or checks what the UI saved.
-   - **API flows** as an external client: an API client with client credentials (`bunny-stack run api bin/rails runner …`, or Settings → API Clients), its token from `https://bunny.bunny.internal/oauth/token` (reuse it: 12 a minute per client), then `/graphql` and `/api/...`. Check against `~/bunny/api/schema.graphql` and `~/bunny/docs-developer`. `DevAuthAsUser` is for seeding only.
+   - **API flows** as an external client, as `factory-stack` says under API.
    - Close each browser tab when done with it.
 4. **Evidence**, in the evidence directory, named `<prefix>-flow<n>-<what it shows>`: `walker2-flow4-price-after-revert.png`.
    - **Passed:** one end-state screenshot; for an API flow, a `.txt` transcript of the key calls too.

@@ -65,10 +65,10 @@ describe("taskFromLabels", () => {
 });
 
 describe("skillsFor", () => {
-  it("ships implement the rules, the stack, capture, evidence, implement and what it calls, factory-code-review and pr", () => {
+  it("ships implement the rules, the stack, capture, evidence, implement and what it calls, factory-verify, factory-code-review and pr", () => {
     expect(skillsFor("implement")).toEqual([
       "factory-rules", "factory-stack", "factory-capture", "factory-evidence", "implement", "tdd", "codebase-design",
-      "factory-code-review", "pr",
+      "factory-verify", "factory-code-review", "pr",
     ]);
   });
 
@@ -88,8 +88,8 @@ describe("TASKS", () => {
     expect(skillsFor("fix-ci")).toEqual(["factory-rules", "factory-stack"]);
   });
 
-  it("gives implement the browser and the stack, and lets it create or update the branch", () => {
-    expect(TASKS.implement).toMatchObject({ browser: true, stack: true, branch: "optional" });
+  it("gives implement the browser and the stack, no time limit, and lets it create or update the branch", () => {
+    expect(TASKS.implement).toMatchObject({ browser: true, stack: true, branch: "optional", timeLimitMinutes: null });
   });
 
   it("gives review no browser, the stack for specs, and needs the branch on GitHub", () => {
@@ -162,6 +162,10 @@ describe("renderTemplate", () => {
 
 describe("runner files", () => {
   const tasks = Object.keys(TASKS) as TaskName[];
+
+  it("names the time limit in every prompt whose task has one, and in no other", () => {
+    for (const task of tasks) expect(promptTemplate(task).includes("{{timeLimitMinutes}}"), task).toBe(TASKS[task].timeLimitMinutes !== null);
+  });
 
   it("has a SKILL.md for every skill a task ships", () => {
     for (const task of tasks) {

@@ -55,7 +55,7 @@ Terms follow the `software-factory` skill: ticket tracker, ticket source, git ho
     - links from ticket to branch to PR to runs, for loop caps
     - snapshot metadata
     - run records
-11. **One ephemeral sandbox per run.** (A grill's sandbox is not ephemeral: see _Grills_.) Auto-stop is off, because background processes don't reset it. The run deletes the sandbox however it ends, which also keeps Tier 1 disk quota free. As a backstop, each sandbox gets a Daytona wall-clock TTL: Claude's time limit plus the run's other steps. When the TTL runs out, Daytona destroys the sandbox even if the orchestrator has lost the run.
+11. **One ephemeral sandbox per run.** (A grill's sandbox is not ephemeral: see _Grills_.) Auto-stop is off, because background processes don't reset it. The run deletes the sandbox however it ends, which also keeps Tier 1 disk quota free. As a backstop, each sandbox gets a Daytona wall-clock TTL: Claude's time limit (24 hours for `implement`, which has none) plus the run's other steps. When the TTL runs out, Daytona destroys the sandbox even if the orchestrator has lost the run.
 12. **Fly learns that a run has finished by polling Daytona** every 30–60 seconds. The sandbox holds no credential for any factory service.
 13. **The Claude token goes in as a Daytona Secret.** The sandbox sees only a placeholder, which Daytona's proxy swaps for the real token on HTTPS requests to Anthropic.
 14. **The warm snapshot is built by a script on your Mac**, passing the PAT as a build-time secret, then pushed to Daytona. You rebuild it when Fly says to (see below). Automate the build later with an Inngest-triggered builder sandbox.

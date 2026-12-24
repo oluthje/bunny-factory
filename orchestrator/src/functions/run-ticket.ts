@@ -60,6 +60,13 @@ const EXIT_WAIT_SECONDS = 300;
 /** How much of catch-up.log's end a failed catch-up's error keeps: the ticket's failure note shows 1500 characters. */
 const CATCH_UP_LOG_TAIL_CHARS = 1300;
 /**
+ * When Claude counts as hung in a task with no time limit: far longer than any real run, so only a
+ * process that will never exit gets here. Without it, a hung run would hold one of `maxRuns` slots
+ * until someone noticed, and run into Inngest's cap of 1,000 steps a run (each EXIT_WAIT_SECONDS
+ * costs up to two), which would lose its commits. Stopped here, its commits are still collected.
+ */
+const HUNG_AFTER_MINUTES = 24 * 60;
+/**
  * How long a run may last beyond Claude's time limit, for the sandbox's wall-clock lifetime: catch-up,
  * every attempt of the structured-output pass and its follow-up, and half an hour for bundles in and out.
  */
@@ -122,7 +129,9 @@ export const runTicket = inngest.createFunction(
   async ({ event, step }) => {
     const { runId, ticket, task } = event.data as RunRequested;
     const settings = TASKS[task];
-    const timeLimitMinutes = settings.timeLimitMinutes ?? config.claudeTimeoutMinutes;
+    const { timeLimitMinutes } = settings;
+    /** When the engine stops Claude: the task's limit, or as hung. */
+    const stopAfterMinutes = timeLimitMinutes ?? HUNG_AFTER_MINUTES;
     const localDir = runDirFor(runId);
     let sandboxId: string | null = null;
 
@@ -211,7 +220,7 @@ export const runTicket = inngest.createFunction(
       // retry gets a new one (startSandbox).
       sandboxId = await step.run("create-sandbox", async () => {
         const name = sandboxName(ticket.identifier, runId);
-        const id = await startSandbox(name, runId, timeLimitMinutes + RUN_OVERHEAD_MINUTES);
+        const id = await startSandbox(name, runId, stopAfterMinutes + RUN_OVERHEAD_MINUTES);
         updateRun(runId, { status: "running", sandboxId: id, snapshot: config.snapshot(), branch });
         return id;
       });
@@ -343,17 +352,19 @@ export const runTicket = inngest.createFunction(
       }
 
       // 5. Claude, headless, in the background, with the Playwright browser if the task gets one. The
-      // deadline is written first, so the agent can read the minutes left (it has no clock of its own).
+      // deadline, when the task has one, is written first, so the agent can read the minutes left (it
+      // has no clock of its own).
+      const writeDeadline = timeLimitMinutes === null ? "" : `echo $(( $(date -u +%s) + ${timeLimitMinutes * 60} )) > ${DEADLINE} && `;
       const mcp = settings.browser ? `--mcp-config ${RUN_DIR}/mcp.json ` : "";
       const claude = await step.run("start-claude", async () =>
         startWatched(
           "claude",
-          `echo $(( $(date -u +%s) + ${timeLimitMinutes * 60} )) > ${DEADLINE} && cd ~/bunny && claude -p --dangerously-skip-permissions ${mcp}--output-format stream-json --verbose < ${RUN_DIR}/prompt.md > ${ARTIFACTS}/claude.jsonl 2> ${ARTIFACTS}/claude.stderr`,
+          `${writeDeadline}cd ~/bunny && claude -p --dangerously-skip-permissions ${mcp}--output-format stream-json --verbose < ${RUN_DIR}/prompt.md > ${ARTIFACTS}/claude.jsonl 2> ${ARTIFACTS}/claude.stderr`,
         ),
       );
 
-      // 6. Wait until Claude exits or the time is up.
-      const claudeExit = await waitForExit("claude", claude, timeLimitMinutes * 60);
+      // 6. Wait until Claude exits, or the time is up.
+      const claudeExit = await waitForExit("claude", claude, stopAfterMinutes * 60);
       const timedOut = claudeExit === null;
       if (timedOut) {
         await step.run("stop-claude", async () =>

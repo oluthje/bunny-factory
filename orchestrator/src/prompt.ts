@@ -49,7 +49,8 @@ export function buildPrompt(args: {
   ticket: Ticket;
   branch: string;
   base: string;
-  timeLimitMinutes: number;
+  /** Null for a task with no limit, whose prompt then can't name one: `{{timeLimitMinutes}}` throws. */
+  timeLimitMinutes: number | null;
   vars: Record<string, string>;
 }): string {
   const { task, ticket, branch, base, timeLimitMinutes, vars } = args;
@@ -63,6 +64,6 @@ export function buildPrompt(args: {
     base,
     evidenceDir: EVIDENCE_DIR,
     runDir: RUN_DIR,
-    timeLimitMinutes: String(timeLimitMinutes),
+    ...(timeLimitMinutes === null ? {} : { timeLimitMinutes: String(timeLimitMinutes) }),
   });
 }
