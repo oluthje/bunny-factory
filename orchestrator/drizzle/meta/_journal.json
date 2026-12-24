@@ -78,6 +78,13 @@
       "when": 1796774471970,
       "tag": "0010_digest_state",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798127120372,
+      "tag": "0011_auto_refactor",
+      "breakpoints": true
     }
   ]
 }

@@ -196,6 +196,16 @@ export function recordPoll(): void {
     .onConflictDoUpdate({ target: factoryState.id, set: { lastPolledAt } }).run();
 }
 
+/** Whether candidates are built without asking Oscar first (`fac auto-refactor`). No row means on. */
+export function getAutoRefactor(): boolean {
+  return db.select().from(factoryState).where(eq(factoryState.id, 1)).get()?.autoRefactor ?? true;
+}
+
+export function setAutoRefactor(autoRefactor: boolean): void {
+  db.insert(factoryState).values({ id: 1, state: "running", changedAt: new Date().toISOString(), autoRefactor })
+    .onConflictDoUpdate({ target: factoryState.id, set: { autoRefactor } }).run();
+}
+
 /** Every run queued or working, for sweep-runs to judge. */
 export function runsOpen(): RunRow[] {
   return db.select().from(runs).where(inArray(runs.status, ["requested", "running"])).all();

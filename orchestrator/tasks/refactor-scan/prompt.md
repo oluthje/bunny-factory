@@ -1,4 +1,4 @@
-This is a factory run of the `refactor-scan` task: scan the hotspots of the Bunny codebase, with no human present, for code smells, and propose the refactor that removes each one. The factory files a ticket for each of the strongest findings, a **candidate**, which Oscar then grills before any code changes, so a finding is only as good as its evidence. You change nothing. Call each skill below with the Skill tool, in this order, except where a step says to read a file by path.
+This is a factory run of the `refactor-scan` task: scan the hotspots of the Bunny codebase, with no human present, for code smells, and propose the refactor that removes each one. The factory files a ticket for each of the strongest findings, a **candidate**, which may be built with no human in between, so a finding is only as good as its evidence. You change nothing. Call each skill below with the Skill tool, in this order, except where a step says to read a file by path.
 
 ## Ticket {{identifier}}: {{title}}
 
@@ -27,7 +27,7 @@ What earlier scans proposed, with each one's ticket and how it fared.
    - The sub-agent reads the smells at `~/.claude/skills/refactor-codebase/SMELLS.md`.
    - For a deepening follow-up, call `codebase-design` with the Skill tool and use its vocabulary, as the skill says.
    - Stop exploring when every smell you keep cites a `repo/path/to/file.rb:10-24` you opened, at `origin/{{base}}`.
-3. Write the findings file at the findings path: one section per hotspot, the hotspot's **report card**, in exactly this shape. A section is one finding, and one candidate if the factory files it: the card becomes its ticket's description, word for word, so it must stand on its own.
+3. Write the findings file at the findings path: one section per hotspot, the hotspot's **report card**, in exactly this shape. A section is one finding, and one candidate if the factory files it: the card becomes its ticket's description, word for word, and the spec it's built from, so it must stand on its own. Candidates may be built at the same time, so where two fixes would change the same code, make them one finding.
 
 ````markdown
 ## <the hotspot and the refactor, e.g. "Invoice totals: move pricing onto LineItem">

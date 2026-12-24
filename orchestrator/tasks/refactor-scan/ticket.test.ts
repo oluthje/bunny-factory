@@ -32,8 +32,8 @@ describe("scanTicket", () => {
 describe("undecided", () => {
   const c = (state: "open" | "done" | "cancelled", ...labels: string[]) => ({ state, labels: ["oscar-factory:candidate", ...labels] });
 
-  it("counts open candidates waiting for their grill, or on Oscar", () => {
-    const waiting = [c("open", "oscar-factory:grill"), c("open", "oscar-factory:human-needed")];
+  it("counts open candidates being explored, waiting on Oscar, or in a grill", () => {
+    const waiting = [c("open", "oscar-factory:explore"), c("open", "oscar-factory:grill"), c("open", "oscar-factory:human-needed")];
     expect(undecided(waiting)).toEqual(waiting);
   });
 

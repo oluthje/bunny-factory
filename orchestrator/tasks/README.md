@@ -23,7 +23,7 @@ Runs start only from a ticket's `oscar-factory:<task>` label, and every run ends
 
 The chain: `explore` (easy call) → `implement` (pushed commits) → `fix-ci` (CI green) → `review` (posted on a PR) → `merge` (merged: done). A review that leaves findings, smells included, hands them back to `implement`: that round goes through `fix-ci` and `review` again. A review after it hands its findings back again only while it still says CHANGES REQUESTED, up to 3 rounds (`REVIEW_ROUNDS`); then it goes on to `merge`. Into a bulk branch, where no agent judges the merge, a review still asking for changes waits on Oscar instead. While CI is red, `fix-ci` fixes it and hands the ticket back to itself to wait for CI again, up to 3 fixes per `implement` run. When a PR conflicts with its base, or is behind it, `merge` hands it to `resolve`, which merges the base in and hands it straight back to `merge`. Oscar's flag `oscar-factory:skip-review`, on a ticket or on its parent, takes `review` out of the chain: `fix-ci` hands green CI straight to `merge`.
 
-`refactor-scan` sits before it: on its clock it files a ticket for each of a scan's strongest findings, at most 3, each a candidate labelled `oscar-factory:grill`, which waits for its grill with Oscar.
+`refactor-scan` sits before it: on its clock it files a ticket for each of a scan's strongest findings, at most 3, each a candidate queued for `implement`, or for `explore`, which asks Oscar on the ticket, when `fac auto-refactor` is off.
 
 The QA tasks stand apart: they test a branch and change no code. A `qa-plan` run waits on Oscar; a `qa` run files its defects as Bug tickets and waits on no one (design: [docs/qa-design.md](../../docs/qa-design.md)). `qa-plan` proposes QA scopes → Oscar accepts → each is filed as a `qa` sub-ticket, and the `qa` runs go in parallel. Oscar can also file a `qa` ticket by hand. A `hunt` tests `main` instead of a branch: it takes one invariant and tries to break it (design: [docs/hunt-design.md](../../docs/hunt-design.md)). `adhoc` stands apart too: an open-ended brief, read-only, ending in a report that waits on Oscar.
 
@@ -180,9 +180,9 @@ resolve/prompt.md            each open PR, with why it needs the base: conflicts
 
 ### `explore`
 
-Starts from: the `oscar-factory:explore` label, which Oscar sets. It's optional: a ticket can go straight to `implement`.
+Starts from: the `oscar-factory:explore` label, which Oscar sets, or a `refactor-scan` run on its candidates when `fac auto-refactor` is off. It's optional: a ticket can go straight to `implement`.
 
-Ends with: findings and a verdict, and no commits. The factory posts the findings on the ticket, with any screenshots inline, as a comment tagged `explore findings`, with its open questions as question cards above them. On `easy-call` the ticket's label becomes `oscar-factory:implement`; on `human-needed`, a timeout or no readable verdict, it waits on Oscar.
+Ends with: findings and a verdict, and no commits. The factory posts the findings on the ticket, with any screenshots inline, as a comment tagged `explore findings`, with its open questions as question cards above them. On `easy-call` the ticket's label becomes `oscar-factory:implement`, except on a candidate (`oscar-factory:candidate`), which always waits on Oscar; on `human-needed`, a timeout or no readable verdict, it waits on Oscar.
 
 It works on `origin/main` only (`branch: "none"`): every repo is detached, the ticket's branch is never fetched, and nothing is pushed. It gets the browser for UI claims, and 20 minutes.
 
@@ -230,7 +230,7 @@ adhoc/prompt.md              the brief, Oscar's comments and the last report (re
 ### `refactor-scan`
 
 Starts from: the `oscar-factory:refactor-scan` label, on a ticket the factory files itself, titled `Refactor scan: <date> <time>` in `FACTORY_TZ` (California by default). Two triggers file it (`ticket.ts`):
-- **the clock**, on `FACTORY_REFACTOR_SCAN_CRON`, a five-field cron in that time zone (`0 7 * * 1,4` is Mondays and Thursdays at 07:00). Unset, the clock is off. It files nothing while 3 or more candidates wait undecided: open, and labelled `oscar-factory:grill` (waiting for their grill, or being grilled) or waiting on Oscar.
+- **the clock**, on `FACTORY_REFACTOR_SCAN_CRON`, a five-field cron in that time zone (`0 7 * * 1,4` is Mondays and Thursdays at 07:00). Unset, the clock is off. It files nothing while 3 or more candidates wait undecided: open, and queued for `explore`, waiting on Oscar, or in a grill he asked for.
 - **`fac refactor [direction]`**, which always files one, with the direction to look in as the ticket's description.
 
 Ends with: a findings file and an HTML report, and no commits. A finding is one hotspot with its smells and the refactor that removes them, scored twice from 1 to 5: the friction the refactor removes, and its blast radius. Its score is the first less the second. The factory files a ticket for a finding when (`candidates.ts`, `decide`):
@@ -238,7 +238,7 @@ Ends with: a findings file and an HTML report, and no commits. A finding is one 
 - its score is 2 or more (`BAR`);
 - it is among the 3 strongest left (`CANDIDATE_CAP`), by score, then by friction removed.
 
-Each ticket is titled `Refactor: <finding>`, has the finding's report card as its description, and the labels `oscar-factory:candidate` and `oscar-factory:grill`. Neither label queues a run: the grill label is what puts the candidate in the grill queue. The factory posts every finding on the scan's ticket with its score and what became of it, the report linked as a file and the findings folded below, then closes the scan's ticket as Done. A run that timed out, or whose findings couldn't be read, files no ticket and leaves the scan's ticket waiting on Oscar.
+Each ticket is titled `Refactor: <finding>`, and has the finding's report card as its description, with a Done when: the card is the spec that gets built. It is labelled `oscar-factory:candidate`, a flag, and with the task that comes next (`candidateTask`), which `fac auto-refactor` decides: on, `oscar-factory:implement`, and the chain takes it from there; off, `oscar-factory:explore`, which always waits on Oscar for a candidate. The factory posts every finding on the scan's ticket with its score and what became of it, the report linked as a file and the findings folded below, then closes the scan's ticket as Done. A run that timed out, or whose findings couldn't be read, files no ticket and leaves the scan's ticket waiting on Oscar.
 
 Before any runner, `prepare` gathers every ticket with the `oscar-factory:candidate` label: its state, and Oscar's last comment where he cancelled it. The prompt carries them, the structured pass may name only those as already proposed, and the selection dedupes against them.
 

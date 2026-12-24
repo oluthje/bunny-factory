@@ -44,12 +44,16 @@ describe("parseExploreResult", () => {
 
 describe("handOff", () => {
   it("hands an easy call to implement", () => {
-    expect(handOff("easy-call")).toBe("implement");
+    expect(handOff("easy-call", false)).toBe("implement");
   });
 
   it("waits on Oscar when the run needs him or gave no verdict", () => {
-    expect(handOff("human-needed")).toBe("human");
-    expect(handOff(null)).toBe("human");
+    expect(handOff("human-needed", false)).toBe("human");
+    expect(handOff(null, false)).toBe("human");
+  });
+
+  it("waits on Oscar for every candidate, an easy call too", () => {
+    expect(handOff("easy-call", true)).toBe("human");
   });
 });
 

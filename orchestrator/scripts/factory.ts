@@ -1,7 +1,7 @@
 // The `fac` CLI's commands, run inside the Fly machine by `bin/fac` (over `fly ssh
 // console`), so they work on the machine's SQLite directly. The root README.md documents them.
 //
-//   node scripts/factory.ts status | start | stop | stop --now | refactor [direction] | grill [ticket [--end]]
+//   node scripts/factory.ts status | start | stop | stop --now | refactor [direction] | auto-refactor [on | off] | grill [ticket [--end]]
 //
 // - `start`: new runs start again (pick-up-tickets and run-ticket check the state, factory_state),
 //   and Linear is checked at once for tickets labelled while it was stopped.
@@ -11,13 +11,15 @@
 //   its runner deleted, and its ticket's task label put back (task.ts, `requeue`).
 // - `refactor`: files a refactor-scan ticket, the one its clock files (tasks/refactor-scan/ticket.ts),
 //   with the rest of the line as the direction to look in. pick-up-tickets starts the run from its label.
+// - `auto-refactor on | off`: whether the candidates a refactor-scan run files are built without asking
+//   Oscar (implement) or ask him on the ticket first (explore). Alone, it prints which.
 // - `grill <ticket>`: puts the ticket in the grill queue by labelling it `oscar-factory:grill`; the
 //   orchestrator's server queues its grill and promotes it in its turn (src/grill-queue.ts).
 //   `grill <ticket> --end` takes the label off, which ends its grill and deletes its runner.
 //   `grill` alone lists the open grills, in queue order, and the last starts' numbers.
 // The screen `status` prints is rendered by src/status.ts.
 import { config } from "../src/config.ts";
-import { closeIfOpen, getFactoryState, grillStartsRecent, lastGrillStart, openGrillForTicket, openGrills, runsFinished, runsOpen, setFactoryState } from "../src/db/index.ts";
+import { closeIfOpen, getAutoRefactor, getFactoryState, grillStartsRecent, lastGrillStart, openGrillForTicket, openGrills, runsFinished, runsOpen, setAutoRefactor, setFactoryState } from "../src/db/index.ts";
 import { volumeSpace } from "../src/disk.ts";
 import { renderGrills } from "../src/grill.ts";
 import { holdsThePlace } from "../src/grill-lifecycle.ts";
@@ -30,7 +32,7 @@ import { renderStatus, type StatusInput } from "../src/status.ts";
 import { requeue } from "../src/task.ts";
 import { scanTicket } from "../tasks/refactor-scan/ticket.ts";
 
-const USAGE = "Usage: fac status | start | stop | stop --now | refactor [direction] | grill [ticket [--end]]";
+const USAGE = "Usage: fac status | start | stop | stop --now | refactor [direction] | auto-refactor [on | off] | grill [ticket [--end]]";
 
 async function snapshot(): Promise<StatusInput["snapshot"]> {
   try {
@@ -47,6 +49,7 @@ async function status(): Promise<void> {
     renderStatus({
       now: new Date(),
       state,
+      autoRefactor: getAutoRefactor(),
       polling: config.poll === "on",
       deploy: config.deploy,
       maxRuns: config.maxRuns,
@@ -110,6 +113,16 @@ async function scan(direction: string): Promise<void> {
   else console.log("The scan starts in a few seconds, once Linear's webhook arrives.");
 }
 
+/** `fac auto-refactor`: with `on` or `off`, sets it for the candidates filed from now on; then prints it. */
+function autoRefactor(to: string | undefined): void {
+  if (to) setAutoRefactor(to === "on");
+  console.log(
+    getAutoRefactor()
+      ? `Auto-refactor is on: a refactor scan's candidates get ${taskLabel("implement")} and are built without asking you.`
+      : `Auto-refactor is off: a refactor scan's candidates get ${taskLabel("explore")}, which asks you on the ticket. Nothing is built until you add ${taskLabel("implement")}.`,
+  );
+}
+
 /**
  * `fac grill`: with no ticket, the open grills and the last starts; with one, labels it
  * `oscar-factory:grill`, which queues its grill; with `--end`, takes the label off, which ends it.
@@ -139,6 +152,8 @@ if (command === "status" && flags.length === 0) {
   await status();
 } else if (command === "refactor") {
   await scan(flags.join(" "));
+} else if (command === "auto-refactor" && (flags.length === 0 || (flags.length === 1 && ["on", "off"].includes(flags[0]!)))) {
+  autoRefactor(flags[0]);
 } else if (command === "grill" && (flags.length <= 1 || (flags.length === 2 && flags[1] === "--end")) && /^([A-Za-z]+-\d+)?$/.test(flags[0] ?? "")) {
   await grill(flags[0], flags.length === 2);
 } else if (command === "start" && flags.length === 0) {

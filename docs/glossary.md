@@ -27,11 +27,11 @@ The disposable machine a run executes on. Nothing on it survives the run: a run'
 _Avoid_: server, host, box, compute, sandbox
 
 **Grill**:
-A long-lived conversation between Oscar and an agent about one candidate, held in a Slack thread on its own runner, which ends when he approves or rejects the candidate. Grills are held one at a time: each open ticket labelled `oscar-factory:grill` has one, the **active** grill has the thread and the runner, and the rest wait in the **grill queue** in the order their tickets were filed. A grill is not a run: a run never waits for a human, and a grill does nothing but wait for one. It has no task, no trigger and no loop cap.
+A long-lived conversation between Oscar and an agent about one ticket, such as a candidate, held in a Slack thread on its own runner, which ends when he approves or rejects it. Grills are held one at a time: each open ticket labelled `oscar-factory:grill` has one, the **active** grill has the thread and the runner, and the rest wait in the **grill queue** in the order their tickets were filed. A grill is not a run: a run never waits for a human, and a grill does nothing but wait for one. It has no task, no trigger and no loop cap.
 _Avoid_: chat, session (the session is the agent's conversation on the runner), interview
 
 **Candidate**:
-A refactor a refactor-scan run proposes, filed as its own ticket: the run files its strongest findings, at most 3, each labelled `oscar-factory:candidate` for good and `oscar-factory:grill` to wait for its grill. Oscar decides in the grill: approving turns the candidate's ticket into a spec with sub-tickets, rejecting cancels it.
+A refactor a refactor-scan run proposes, filed as its own ticket: the run files its strongest findings, at most 3, each labelled `oscar-factory:candidate` for good. With **auto-refactor** on (`fac auto-refactor`), its ticket goes straight to `implement`; off, to `explore`, which asks Oscar on the ticket, and nothing is built until he adds `oscar-factory:implement`. He turns one down by cancelling its ticket.
 _Avoid_: suggestion, opportunity, proposal
 
 **Digest**:

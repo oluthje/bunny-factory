@@ -2,14 +2,15 @@
 // and proposes the refactor that removes each one. Its ticket is filed by its clock or by
 // `fac refactor` (ticket.ts), not by a human. The run ends with a findings file and an HTML report;
 // a structured pass scores each finding, and the factory files a ticket for at most 3 that clear
-// the bar and no earlier scan proposed (candidates.ts), each a candidate waiting for its grill,
-// reports on the scan's ticket and closes it. The tree of its prompt is in tasks/README.md.
+// the bar and no earlier scan proposed (candidates.ts), each a candidate queued for implement, or for
+// explore when `fac auto-refactor` is off, reports on the scan's ticket and closes it. The tree of its prompt is in tasks/README.md.
 import { config } from "../../src/config.ts";
-import { CANDIDATE_LABEL, GRILL_LABEL } from "../../src/labels.ts";
+import { getAutoRefactor } from "../../src/db/index.ts";
+import { CANDIDATE_LABEL, taskLabel } from "../../src/labels.ts";
 import { closeTicket, createTicket, ticketComments, ticketsWithLabel, uploadFile } from "../../src/linear.ts";
 import { isFactoryComment } from "../../src/logic.ts";
 import { finish, passResult, type Outcome, type Prepared, type RunContext, type Task } from "../../src/task.ts";
-import { candidateTicket, decide, filing, findingsRetryPrompt, parseScanResult, renderEarlier, scanReport, scanResultJsonSchema, type Earlier } from "./candidates.ts";
+import { candidateTask, candidateTicket, decide, filing, findingsRetryPrompt, parseScanResult, renderEarlier, scanReport, scanResultJsonSchema, type Earlier } from "./candidates.ts";
 import { FINDINGS, promptVars, REPORT } from "./prompt.ts";
 import { scanTicket, undecided, UNDECIDED_CAP } from "./ticket.ts";
 
@@ -76,10 +77,12 @@ async function prepare({ step, runId, ticket, timeLimitMinutes }: RunContext): P
 
       // One step per ticket: a retry after a failure files only the ones still missing.
       const filed: { identifier: string; url: string }[] = [];
+      // Read once, so every ticket and the report agree even if Oscar flips it meanwhile.
+      const auto = await step.run("read-auto-refactor", () => getAutoRefactor());
       if (status === "succeeded") {
         for (const [i, finding] of filing(decisions!).entries()) {
           filed.push(
-            await step.run(`file-candidate-${i}`, () => createTicket({ ...candidateTicket(finding, ticket), labels: [CANDIDATE_LABEL, GRILL_LABEL] })),
+            await step.run(`file-candidate-${i}`, () => createTicket({ ...candidateTicket(finding, ticket, auto), labels: [CANDIDATE_LABEL, taskLabel(candidateTask(auto))] })),
           );
         }
       }
@@ -100,7 +103,7 @@ async function prepare({ step, runId, ticket, timeLimitMinutes }: RunContext): P
           : timedOut
             ? `Timed out after ${timeLimitMinutes} minutes. These findings may be unfinished, so no ticket was filed.${link}\n\n${markdown}`
             : decisions
-              ? scanReport({ decisions, filed, reportUrl, markdown })
+              ? scanReport({ decisions, filed, auto, reportUrl, markdown })
               : `Scanned, **without readable findings** (${extracted && !extracted.ok ? extracted.error : "none"}), so no ticket was filed.${link}\n\n${markdown}`;
         const error = !markdown ? "The agent wrote no findings." : extracted && !extracted.ok ? `No findings: ${extracted.error}` : null;
         await finish({ runId, ticketId: ticket.id, end: { status, next: "done" }, text, record: error ? { error } : {} });
