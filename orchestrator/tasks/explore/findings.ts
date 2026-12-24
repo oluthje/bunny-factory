@@ -20,7 +20,7 @@ export const exploreResultSchema = z
     verdict: z
       .enum(EXPLORE_VERDICTS)
       .describe(
-        "easy-call: the ticket's claims hold up, the right change is clear, nobody would disagree with any decision in it, and it's a two-way door. Anything else is human-needed.",
+        "easy-call: the findings have a spec and leave no open question. Anything else is human-needed.",
       ),
     questions: questionsSchema,
   })
@@ -73,6 +73,18 @@ export function findingsText(body: string): string {
   const findings = text.slice(at);
   const close = findings.search(/^\+\+\+$/m);
   return (close === -1 ? findings : findings.slice(0, close)).trim();
+}
+
+/**
+ * Whether findings hold a whole spec for implement to follow. Findings can come without one: there
+ * was nothing to build, or they predate the spec. One cut off before its last section, Done when,
+ * doesn't count: a run that timed out may leave that.
+ */
+export function hasSpec(findings: string): boolean {
+  const at = findings.search(/^## Spec\s*$/m);
+  if (at === -1) return false;
+  const [spec] = findings.slice(at + "## Spec".length).split(/^## /m);
+  return /^### Done when\s*\n+\s*\S/m.test(spec!);
 }
 
 /** A findings comment for a prompt: its findings, dated. */

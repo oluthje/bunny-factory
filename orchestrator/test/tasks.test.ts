@@ -144,8 +144,8 @@ describe("TASKS", () => {
     expect(TASKS.adhoc.base?.(ticket({ description: "Try the new quote builder." }))).toBeNull();
   });
 
-  it("gives explore the browser, the stack, origin/main only, and 20 minutes", () => {
-    expect(TASKS.explore).toMatchObject({ browser: true, stack: true, branch: "none", timeLimitMinutes: 20 });
+  it("gives explore the browser, the stack, origin/main only, and 40 minutes", () => {
+    expect(TASKS.explore).toMatchObject({ browser: true, stack: true, branch: "none", timeLimitMinutes: 40 });
     expect(skillsFor("explore")).toEqual(["factory-rules", "factory-stack"]);
   });
 });

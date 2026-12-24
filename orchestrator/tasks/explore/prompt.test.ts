@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { factory, findingsComment as findings, oscar, renderPrompt } from "../../test/fixtures.ts";
+import { hasSpec } from "./findings.ts";
 import { promptVars, renderThread } from "./prompt.ts";
 
 describe("explore's prompt", () => {
@@ -11,6 +12,11 @@ describe("explore's prompt", () => {
     expect(prompt).toContain("## Verdict: easy-call | human-needed");
     expect(prompt).toContain("> Only for invoices.");
     expect(prompt).not.toContain("oscar/rec-123");
+  });
+
+  it("asks for a spec in the shape implement recognizes", () => {
+    const shape = renderPrompt("explore", promptVars("")).match(/```markdown\n([\s\S]*?)\n```/)![1]!;
+    expect(hasSpec(shape)).toBe(true);
   });
 });
 

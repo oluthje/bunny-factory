@@ -18,7 +18,7 @@ import { skipReviewFrom } from "../fix-ci/gates.ts";
 import { latestReviewFindings } from "../review/findings.ts";
 import { renderFeedback } from "./feedback.ts";
 import { prBody, prTitle } from "./pr.ts";
-import { PR_BODY, promptVars, renderThread } from "./prompt.ts";
+import { PR_BODY, promptVars, renderSpec, renderThread } from "./prompt.ts";
 import { parseThreadReplies, replyBody, replyRetryPrompt, threadRepliesJsonSchema } from "./replies.ts";
 
 export const implement: Task = {
@@ -68,10 +68,13 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
     : null;
   const handles = Object.keys(feedback?.handles ?? {}) as [string, ...string[]];
 
-  // A create's context: Oscar's ticket comments, and the latest explore findings if the ticket was
-  // explored. An update's feedback already has the ticket comments, and skips the factory's own.
-  // The step keeps its old id: its return is still a string (coding standards, rule 9).
-  const thread = updating ? "" : await step.run("gather-findings", async () => renderThread(await ticketComments(ticket.id)));
+  // If the ticket was explored, the spec to build; a create gets Oscar's ticket comments with it. An
+  // update's feedback already has those, and skips the factory's own, so it gets the spec alone.
+  // The create's step keeps its old id: its return is still a string. The update's is new, and
+  // leaves `gather-feedback` as it was (coding standards, rule 9).
+  const thread = updating
+    ? await step.run("gather-spec", async () => renderSpec(await ticketComments(ticket.id)))
+    : await step.run("gather-findings", async () => renderThread(await ticketComments(ticket.id)));
 
   // Whether a review run follows, for step 5: fix-ci decides the same from the same labels (its
   // gates.ts), and reviews anyway after a run that timed out, which this run can't know yet.
