@@ -85,8 +85,13 @@ RUN npx -y "playwright@${PLAYWRIGHT_VERSION}" install-deps chromium \
  && rm -rf /var/lib/apt/lists/*
 USER daytona
 RUN npx -y "playwright@${PLAYWRIGHT_VERSION}" install chromium \
- && curl -fsSL https://claude.ai/install.sh | bash \
  && rm -rf /home/daytona/.npm
+# Pinned because it decides which model `opus` in the factory's settings.json means (Opus 5.6 needs
+# 2.1.354), and because an unpinned install is a cached layer, which a rebuild keeps at whatever
+# version it had. Declared here, not at the top, so a bump rebuilds nothing before it.
+ARG CLAUDE_CODE_VERSION=2.1.358
+RUN curl -fsSL https://claude.ai/install.sh | bash -s -- "${CLAUDE_CODE_VERSION}" \
+ && /home/daytona/.local/bin/claude --version | grep -F "${CLAUDE_CODE_VERSION} "
 USER root
 # One stable path for that Chromium, its matching chromedriver (Selenium Manager's lookup host is
 # unreachable from the sandbox, so Selenium gets both paths), and the Playwright MCP server,
