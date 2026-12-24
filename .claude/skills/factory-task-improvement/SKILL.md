@@ -28,7 +28,7 @@ Look for lines that change nothing about what the model does: things it already 
 
 For each duplicate, pick one home and say what to remove elsewhere. For each no-op, suggest deleting it.
 
-**Never suggest editing a skill not prefixed `factory-`.** Those are read-only upstream copies (Matt Pocock's, Dex Horthy's). When one duplicates or conflicts with our text, the fix goes in our files: drop our copy if upstream already says it, or override upstream in the prompt, at the step that calls that skill. To customize a read-only skill beyond that, suggest a `factory-` wrapper skill that references the read-only one and adds our changes (rules in `orchestrator/runner-files/README.md`, "Wrapping a read-only skill"). Don't report no-ops in upstream skills.
+**Never suggest editing a skill not prefixed `factory-`.** Those are read-only copies, from upstream (Matt Pocock's, Dex Horthy's) or of Oscar's own skills (`refactor-codebase`, `grill-visual`). When one duplicates or conflicts with our text, the fix goes in our files: drop our copy if the read-only skill already says it, or override it in the prompt, at the step that calls that skill. To customize a read-only skill beyond that, suggest a `factory-` wrapper skill that references the read-only one and adds our changes (rules in `orchestrator/runner-files/README.md`, "Wrapping a read-only skill"). Don't report no-ops in read-only skills.
 
 ## Output
 
