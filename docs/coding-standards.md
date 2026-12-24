@@ -14,7 +14,7 @@ orchestrator/
 └── src/            the engine: what every run shares, and knows no task by name
 ```
 
-1. **Everything one task owns lives in `tasks/<task>/`.** Its prompt, its extract prompt, its entry (skills, browser, branch, time limit), what it does before and after the run, the structured pass it asks for, the files it reads back, what it hands off to, its pure logic, and that logic's tests. To read a task, read one folder.
+1. **Everything one task owns lives in `tasks/<task>/`.** Its prompt, its extract prompt, its entry (skills, browser, branch), what it does before and after the run, the structured pass it asks for, the files it reads back, what it hands off to, its pure logic, and that logic's tests. To read a task, read one folder.
 2. **`src/` never imports from a task folder.** Only `tasks/index.ts` may, and it's the only thing `src/` imports from `tasks/`. If the engine needs something from a task, add it to the `Task` type in `src/task.ts` and have every task supply it. Don't branch on a task's name, and don't add a field to a shared type (`RunEnd`, `Outcome`, `Prepared`, `buildPrompt`'s inputs) that only one task fills.
 3. **A task never imports another task's `index.ts`, or the registry.** A task may read what another task posted (implement reads explore's findings comment), and then it imports that task's pure module (`tasks/explore/findings.ts`), never its run code.
 4. **Adding a task means adding a folder and a line in `tasks/index.ts`**, plus its Linear label and its section in `tasks/README.md`. If it needs an engine change too, make that a separate commit that adds a hook every task could use, and say so in the commit message.

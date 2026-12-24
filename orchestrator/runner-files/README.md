@@ -33,7 +33,7 @@ Permissions stay on the command line (`--dangerously-skip-permissions` in `src/f
 
 | Skill | What it is | Tasks |
 |---|---|---|
-| `factory-rules` | The rules every run follows: headless decisions, time budget, gaps | all |
+| `factory-rules` | The rules every run follows: headless decisions, no time limit, gaps | all |
 | `factory-stack` | Reference for the Bunny stack in the runner: repos, services, specs, login, seed data, runner gaps | `implement`, `review`, `explore`, `resolve`, `fix-ci`, `qa` (its walkers), `hunt` |
 | `factory-capture` | How to take screenshots and videos (Playwright browser, with cursor and subtitles, or screen recording, with its scripts), and check them | `implement`, `qa` (its walkers), `hunt` |
 | `factory-evidence` | Before-and-after screenshots or videos for a visual change, taken as `factory-capture` says | `implement` |

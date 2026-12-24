@@ -16,7 +16,6 @@ This is a factory run of the `resolve` task: the ticket's open PRs below conflic
 - Base: `{{base}}`, fetched up to date as `origin/{{base}}`
 - Commit prefix: `{{identifier}}: `
 - Resolution path: `{{resolutionPath}}`
-- Time limit: {{timeLimitMinutes}} minutes
 
 ## Steps
 

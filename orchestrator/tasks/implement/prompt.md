@@ -21,7 +21,6 @@ This is a factory run of the `implement` task, in **{{mode}}** mode: build the t
 - Evidence directory: `{{evidenceDir}}`
 - PR body path: `{{prBodyPath}}`
 - Verify result path: `{{verifyPath}}`
-- Time limit: none. Work until the change is finished and works.
 
 ## Steps
 

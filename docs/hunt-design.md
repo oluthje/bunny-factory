@@ -58,7 +58,7 @@ Two checks per flow:
 ## `hunt`
 
 - **Trigger:** a ticket labelled `oscar-factory:hunt` whose description names one invariant in an `**Invariant:** <id>` line, read the way `qa` reads `**Branch:**`. No line, or an id the list doesn't have, stops the run before any runner starts, with the ids listed. One invariant per run. Filed by hand; "next untried" and a clock come later.
-- `branch: "none"` on `main`, `base: null`, with the stack and the browser, 60 minutes. Nothing is pushed.
+- `branch: "none"` on `main`, `base: null`, with the stack and the browser. No time limit: the run ends when every planned flow is run or blocked. Nothing is pushed.
 - **`prepare`** looks up the invariant and gathers the known defects as `qa` does: every open Bug ticket and those completed in the last 60 days, sent to the runner as a file.
 - **The prompt** loads `factory-rules`, `factory-stack`, `factory-qa-risk` and `factory-capture`, then gives the invariant method: build flows for the invariant from the classes in `factory-qa-risk` that apply to it (time, arithmetic, repetition, partial failure, state order, boundaries of access), create the data each needs, and run both checks on every one. The method lives in the prompt, not the skill.
 - **Setup a run may do:** install Simple Tax, set fixed-rate currencies, seed data. Payments go through Manual Payment or DemoPay.

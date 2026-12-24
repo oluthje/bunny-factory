@@ -28,8 +28,6 @@ import { finished, nextTask, requeued, type RunEnd } from "./transitions.ts";
  * - `base`: reads the branch the run builds from off the ticket (a `**Branch:**` line, say); it, or
  *   what it returns, null takes the default: main, or a bulk parent's bulk branch (src/bulk.ts). A chosen base that no
  *   repo has on GitHub fails the run before any runner; a repo without it builds from main.
- * - `timeLimitMinutes`: how long Claude may run; null for no limit: it works until it's finished, and
- *   the engine stops only a Claude that hangs (run-ticket.ts, HUNG_AFTER_MINUTES).
  * - `clock`: the task's clock trigger, or null when only a label starts it.
  * - `onBulkParent`: whether it may run on a bulk parent (src/bulk.ts), whose runs work on the bulk
  *   branch itself. A parent is a container for its sub-tickets: only fixing its PR into main runs there.
@@ -47,7 +45,6 @@ export type Task = {
   stack: boolean;
   branch: "optional" | "required" | "read" | "none";
   base: ((ticket: Ticket) => string | null) | null;
-  timeLimitMinutes: number | null;
   clock: Clock | null;
   onBulkParent: boolean;
   reviewsBatch: boolean;
@@ -101,8 +98,6 @@ export type RunContext = {
   base: string;
   /** The run's folder on the orchestrator: bundles, artifacts and the files the run wrote. */
   localDir: string;
-  /** The task's time limit, or null when it has none. */
-  timeLimitMinutes: number | null;
   /** Each repo's base commit: what a run that never touches the branch tests. */
   baseShas: Record<string, string>;
   /** Each repo that has the ticket's branch on GitHub, with its head there. */
@@ -154,7 +149,7 @@ export type Outcome = {
   passError: string | null;
   /** The follow-up pass's output and last error, or null when none was asked. */
   followUp: { structured: string; passError: string | null } | null;
-  /** Claude was stopped before it exited: at the task's time limit, or as hung when it has none. */
+  /** Claude never exited, and the engine stopped it as hung (run-ticket.ts, HUNG_AFTER_MINUTES). No task has a time limit. */
   timedOut: boolean;
   /** The repos the run pushed new commits to, each repo's head after the push, and how many commits. */
   pushed: string[];

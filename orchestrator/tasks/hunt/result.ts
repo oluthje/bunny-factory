@@ -99,7 +99,7 @@ export const huntResultSchema = z
     openQuestions: z
       .array(z.strictObject({ question: z.string().min(1), saw: z.string().min(1).describe("What the run saw that raised it.") }))
       .describe("Expected behaviour you could neither source nor settle by arithmetic: for Oscar."),
-    needsHuman: z.array(z.string().min(1)).describe("What the run couldn't reach, one line each: a runner gap, or a flow it ran out of time for."),
+    needsHuman: z.array(z.string().min(1)).describe("What the run couldn't reach, one line each: a runner gap, or a flow it couldn't finish."),
   })
   .describe("The hunt's flows, defects, nitpicks, open questions and gaps, as written in its findings.");
 

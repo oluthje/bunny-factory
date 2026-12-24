@@ -23,7 +23,7 @@ import { applyLabels, downloadUpload, ticketParent } from "../linear.ts";
 import { linearUploadUrls, localizeUploads, MAX_UPLOAD_BYTES, uploadPath } from "../linear-uploads.ts";
 import { mayStartRuns, parseChangedRepos, sandboxName, shQuote, type Ticket } from "../logic.ts";
 import { buildPrompt, SETTINGS_FILE, SKILLS_DIR, TASKS_DIR } from "../prompt.ts";
-import { ARTIFACTS, DEADLINE, EVIDENCE_DIR, HOME, RUN_DIR } from "../runner-paths.ts";
+import { ARTIFACTS, EVIDENCE_DIR, HOME, RUN_DIR } from "../runner-paths.ts";
 import {
   deleteSandbox,
   download,
@@ -60,14 +60,14 @@ const EXIT_WAIT_SECONDS = 300;
 /** How much of catch-up.log's end a failed catch-up's error keeps: the ticket's failure note shows 1500 characters. */
 const CATCH_UP_LOG_TAIL_CHARS = 1300;
 /**
- * When Claude counts as hung in a task with no time limit: far longer than any real run, so only a
- * process that will never exit gets here. Without it, a hung run would hold one of `maxRuns` slots
+ * When Claude counts as hung. No task has a time limit, and this is far longer than any real run, so
+ * only a process that will never exit gets here. Without it, a hung run would hold one of `maxRuns` slots
  * until someone noticed, and run into Inngest's cap of 1,000 steps a run (each EXIT_WAIT_SECONDS
  * costs up to two), which would lose its commits. Stopped here, its commits are still collected.
  */
 const HUNG_AFTER_MINUTES = 24 * 60;
 /**
- * How long a run may last beyond Claude's time limit, for the sandbox's wall-clock lifetime: catch-up,
+ * How long a run may last beyond Claude's own time, for the sandbox's wall-clock lifetime: catch-up,
  * every attempt of the structured-output pass and its follow-up, and half an hour for bundles in and out.
  */
 const RUN_OVERHEAD_MINUTES =
@@ -129,9 +129,6 @@ export const runTicket = inngest.createFunction(
   async ({ event, step }) => {
     const { runId, ticket, task } = event.data as RunRequested;
     const settings = TASKS[task];
-    const { timeLimitMinutes } = settings;
-    /** When the engine stops Claude: the task's limit, or as hung. */
-    const stopAfterMinutes = timeLimitMinutes ?? HUNG_AFTER_MINUTES;
     const localDir = runDirFor(runId);
     let sandboxId: string | null = null;
 
@@ -197,7 +194,7 @@ export const runTicket = inngest.createFunction(
 
       // 1b. The task's own inputs, gathered before the sandbox exists. The task may end the run
       // here instead, when there is nothing for an agent to do.
-      const prepared = await settings.prepare({ step, runId, ticket, branch, base, localDir, timeLimitMinutes, baseShas, heads, openPrs });
+      const prepared = await settings.prepare({ step, runId, ticket, branch, base, localDir, baseShas, heads, openPrs });
       if ("stop" in prepared) {
         const { end, text, record } = prepared.stop;
         await step.run("stop-before-runner", () => finish({ runId, ticketId: ticket.id, end, text, record: record ?? {} }));
@@ -220,7 +217,7 @@ export const runTicket = inngest.createFunction(
       // retry gets a new one (startSandbox).
       sandboxId = await step.run("create-sandbox", async () => {
         const name = sandboxName(ticket.identifier, runId);
-        const id = await startSandbox(name, runId, stopAfterMinutes + RUN_OVERHEAD_MINUTES);
+        const id = await startSandbox(name, runId, HUNG_AFTER_MINUTES + RUN_OVERHEAD_MINUTES);
         updateRun(runId, { status: "running", sandboxId: id, snapshot: config.snapshot(), branch });
         return id;
       });
@@ -233,7 +230,7 @@ export const runTicket = inngest.createFunction(
         return cmdId;
       };
       /**
-       * Waits up to `maxSeconds` for the command to exit: its exit code, or null at the time limit.
+       * Waits up to `maxSeconds` for the command to exit: its exit code, or null when it hasn't by then.
        * Each wait ends on runner-exits.ts's event or after EXIT_WAIT_SECONDS, when one poll checks the
        * command itself and watches it again.
        */
@@ -270,7 +267,7 @@ export const runTicket = inngest.createFunction(
         await upload(sb, SETTINGS_FILE, `${HOME}/.claude/settings.json`);
         // Linear uploads (a ticket's mockup, a comment's screenshot) need the Linear API key, which
         // the runner never holds: the runner gets local copies, and the prompt points at them.
-        const linked = buildPrompt({ task, ticket, branch, base, timeLimitMinutes, vars: prepared.vars });
+        const linked = buildPrompt({ task, ticket, branch, base, vars: prepared.vars });
         const copies: Record<string, string> = {};
         for (const url of linearUploadUrls(linked)) {
           const file = await downloadUpload(url, MAX_UPLOAD_BYTES);
@@ -351,20 +348,17 @@ export const runTicket = inngest.createFunction(
         );
       }
 
-      // 5. Claude, headless, in the background, with the Playwright browser if the task gets one. The
-      // deadline, when the task has one, is written first, so the agent can read the minutes left (it
-      // has no clock of its own).
-      const writeDeadline = timeLimitMinutes === null ? "" : `echo $(( $(date -u +%s) + ${timeLimitMinutes * 60} )) > ${DEADLINE} && `;
+      // 5. Claude, headless, in the background, with the Playwright browser if the task gets one.
       const mcp = settings.browser ? `--mcp-config ${RUN_DIR}/mcp.json ` : "";
       const claude = await step.run("start-claude", async () =>
         startWatched(
           "claude",
-          `${writeDeadline}cd ~/bunny && claude -p --dangerously-skip-permissions ${mcp}--output-format stream-json --verbose < ${RUN_DIR}/prompt.md > ${ARTIFACTS}/claude.jsonl 2> ${ARTIFACTS}/claude.stderr`,
+          `cd ~/bunny && claude -p --dangerously-skip-permissions ${mcp}--output-format stream-json --verbose < ${RUN_DIR}/prompt.md > ${ARTIFACTS}/claude.jsonl 2> ${ARTIFACTS}/claude.stderr`,
         ),
       );
 
-      // 6. Wait until Claude exits, or the time is up.
-      const claudeExit = await waitForExit("claude", claude, stopAfterMinutes * 60);
+      // 6. Wait until Claude exits, or counts as hung.
+      const claudeExit = await waitForExit("claude", claude, HUNG_AFTER_MINUTES * 60);
       const timedOut = claudeExit === null;
       if (timedOut) {
         await step.run("stop-claude", async () =>

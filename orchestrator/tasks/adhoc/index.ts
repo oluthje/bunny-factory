@@ -20,7 +20,6 @@ export const adhoc: Task = {
   stack: true,
   branch: "none", // works on origin/<base>; nothing it commits is pushed
   base: (ticket) => branchOf(ticket.description), // none: main
-  timeLimitMinutes: 45,
   clock: null,
   onBulkParent: false,
   reviewsBatch: false,
@@ -28,7 +27,7 @@ export const adhoc: Task = {
   watch: null,
 };
 
-async function prepare({ step, runId, ticket, localDir, timeLimitMinutes }: RunContext): Promise<Prepared> {
+async function prepare({ step, runId, ticket, localDir }: RunContext): Promise<Prepared> {
   // Oscar's comments, and the last report if an adhoc run reported on this ticket before.
   const thread = await step.run("gather-thread", async () => renderThread(await ticketComments(ticket.id)));
   // The Bug tickets an issue is matched against, so a known one is named rather than reported again.
@@ -47,10 +46,10 @@ async function prepare({ step, runId, ticket, localDir, timeLimitMinutes }: RunC
       const status = timedOut ? "timed_out" : report ? "succeeded" : "failed";
       const head = !report
         ? timedOut
-          ? `Timed out after ${timeLimitMinutes} minutes without writing a report.`
+          ? "Stopped as hung, without writing a report."
           : "Finished without writing a report."
         : timedOut
-          ? `Timed out after ${timeLimitMinutes} minutes. This report may be unfinished.`
+          ? "Stopped as hung. This report may be unfinished."
           : null;
       const body = [head, report].filter(Boolean).join("\n\n");
 

@@ -57,13 +57,13 @@ export function focusOf(description: string): string | null {
   return focus && !/^none\.?$/i.test(focus) ? focus : null;
 }
 
-/** How long a qa run gets: qa-plan sizes each QA scope to fit it. */
-export const QA_TIME_LIMIT_MINUTES = 90;
-
-/** What a flow costs a qa run, by where it's walked: the browser is slower, and a defect there gets a video. */
+/** Roughly what a flow costs a qa run, in minutes, by where it's walked: the browser is slower, and a defect there gets a video. */
 export const FLOW_MINUTES = { UI: 8, API: 4 } as const;
 
-/** The minutes a QA scope's flows may add up to: the rest of the run is setup, the code hunt and the findings. */
+/**
+ * The minutes a QA scope's flows may add up to. A qa run has no time limit: the cap keeps an area
+ * split into QA scopes that run in parallel, each with few enough flows for one run to hold.
+ */
 export const SCOPE_BUDGET_MINUTES = 64;
 
 /** A flow's mark, the `(UI)` or `(API)` that ends it, or null when it has none (a hand-filed QA scope). */

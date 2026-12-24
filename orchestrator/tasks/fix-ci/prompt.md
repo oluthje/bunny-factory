@@ -17,7 +17,6 @@ This is a factory run of the `fix-ci` task: CI failed on the ticket's open PRs b
 - Commit prefix: `{{identifier}}: `
 - Fix path: `{{fixPath}}`
 - Fix round: {{round}}
-- Time limit: {{timeLimitMinutes}} minutes
 
 ## Steps
 

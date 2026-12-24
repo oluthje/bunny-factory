@@ -42,7 +42,7 @@ function resultCell(f: Flow, defects: readonly Defect[], tickets: readonly Defec
     case "blocked":
       return `⛔ Blocked: ${f.blockedBy}`;
     case "not-reached":
-      return "⏭ Not reached (time)";
+      return "⏭ Not reached";
   }
 }
 

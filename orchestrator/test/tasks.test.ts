@@ -78,18 +78,18 @@ describe("skillsFor", () => {
 });
 
 describe("TASKS", () => {
-  it("gives resolve the stack for specs, no browser, the branch on GitHub, and 30 minutes", () => {
-    expect(TASKS.resolve).toMatchObject({ browser: false, stack: true, branch: "required", timeLimitMinutes: 30, onBulkParent: true });
+  it("gives resolve the stack for specs, no browser, and the branch on GitHub", () => {
+    expect(TASKS.resolve).toMatchObject({ browser: false, stack: true, branch: "required", onBulkParent: true });
     expect(skillsFor("resolve")).toEqual(["factory-rules", "factory-stack"]);
   });
 
-  it("gives fix-ci the stack for running checks, no browser, the branch on GitHub, and 30 minutes", () => {
-    expect(TASKS["fix-ci"]).toMatchObject({ browser: false, stack: true, branch: "required", timeLimitMinutes: 30, onBulkParent: true });
+  it("gives fix-ci the stack for running checks, no browser, and the branch on GitHub", () => {
+    expect(TASKS["fix-ci"]).toMatchObject({ browser: false, stack: true, branch: "required", onBulkParent: true });
     expect(skillsFor("fix-ci")).toEqual(["factory-rules", "factory-stack"]);
   });
 
-  it("gives implement the browser and the stack, no time limit, and lets it create or update the branch", () => {
-    expect(TASKS.implement).toMatchObject({ browser: true, stack: true, branch: "optional", timeLimitMinutes: null });
+  it("gives implement the browser and the stack, and lets it create or update the branch", () => {
+    expect(TASKS.implement).toMatchObject({ browser: true, stack: true, branch: "optional" });
   });
 
   it("gives review no browser, the stack for specs, and needs the branch on GitHub", () => {
@@ -102,8 +102,8 @@ describe("TASKS", () => {
     expect(TASKS.review.onBulkParent).toBe(true);
   });
 
-  it("gives merge only the rules and its rubric: no browser, no stack, the branch read-only, and 10 minutes", () => {
-    expect(TASKS.merge).toMatchObject({ browser: false, stack: false, branch: "read", timeLimitMinutes: 10, docs: ["rubric.md"] });
+  it("gives merge only the rules and its rubric: no browser, no stack, and the branch read-only", () => {
+    expect(TASKS.merge).toMatchObject({ browser: false, stack: false, branch: "read", docs: ["rubric.md"] });
     expect(skillsFor("merge")).toEqual(["factory-rules"]);
   });
 
@@ -111,41 +111,41 @@ describe("TASKS", () => {
     expect(Object.keys(TASKS).sort()).toEqual(["adhoc", "explore", "fix-ci", "hunt", "implement", "merge", "qa", "qa-plan", "refactor-scan", "resolve", "review"]);
   });
 
-  it("gives refactor-scan origin/main only, no stack and no browser, 40 minutes, and the scans' clock", () => {
-    expect(TASKS["refactor-scan"]).toMatchObject({ browser: false, stack: false, branch: "none", timeLimitMinutes: 40, docs: [], onBulkParent: false });
+  it("gives refactor-scan origin/main only, no stack and no browser, and the scans' clock", () => {
+    expect(TASKS["refactor-scan"]).toMatchObject({ browser: false, stack: false, branch: "none", docs: [], onBulkParent: false });
     expect(TASKS["refactor-scan"].clock).not.toBeNull();
     expect(skillsFor("refactor-scan")).toEqual(["factory-rules", "refactor-codebase", "codebase-design"]);
   });
 
-  it("gives qa the browser, the stack, the branch its ticket names, nothing pushed, and 90 minutes", () => {
-    expect(TASKS.qa).toMatchObject({ browser: true, stack: true, branch: "none", timeLimitMinutes: 90, onBulkParent: false, clock: null });
+  it("gives qa the browser, the stack, the branch its ticket names, and nothing pushed", () => {
+    expect(TASKS.qa).toMatchObject({ browser: true, stack: true, branch: "none", onBulkParent: false, clock: null });
     expect(skillsFor("qa")).toEqual(["factory-rules", "factory-stack", "factory-capture"]);
     expect(TASKS.qa.base?.(ticket({ description: "**Branch:** production\n**Area:** Billing" }))).toBe("production");
     expect(TASKS.qa.base?.(ticket({ description: "Billing." }))).toBeNull();
   });
 
-  it("gives qa-plan only the rules: no stack, no browser, the branch its ticket names, and 30 minutes", () => {
-    expect(TASKS["qa-plan"]).toMatchObject({ browser: false, stack: false, branch: "none", timeLimitMinutes: 30, onBulkParent: false, clock: null });
+  it("gives qa-plan only the rules: no stack, no browser, and the branch its ticket names", () => {
+    expect(TASKS["qa-plan"]).toMatchObject({ browser: false, stack: false, branch: "none", onBulkParent: false, clock: null });
     expect(skillsFor("qa-plan")).toEqual(["factory-rules"]);
     expect(TASKS["qa-plan"].base?.(ticket({ description: "**Branch:** release/2026-11-25\n\nBilling first." }))).toBe("release/2026-11-25");
     expect(TASKS["qa-plan"].watch?.flag).toBe("oscar-factory:qa-release");
     for (const task of Object.keys(TASKS) as TaskName[]) if (task !== "qa-plan") expect(TASKS[task].watch, task).toBeNull();
   });
 
-  it("gives hunt the browser, the stack, origin/main, nothing pushed, 60 minutes and the invariant list", () => {
-    expect(TASKS.hunt).toMatchObject({ browser: true, stack: true, branch: "none", base: null, timeLimitMinutes: 60, onBulkParent: false, clock: null, docs: ["invariants.md"] });
+  it("gives hunt the browser, the stack, origin/main, nothing pushed, and the invariant list", () => {
+    expect(TASKS.hunt).toMatchObject({ browser: true, stack: true, branch: "none", base: null, onBulkParent: false, clock: null, docs: ["invariants.md"] });
     expect(skillsFor("hunt")).toEqual(["factory-rules", "factory-stack", "factory-qa-risk", "factory-capture"]);
   });
 
-  it("gives adhoc the browser, the stack, the branch its ticket names, nothing pushed, and 45 minutes", () => {
-    expect(TASKS.adhoc).toMatchObject({ browser: true, stack: true, branch: "none", timeLimitMinutes: 45, onBulkParent: false, clock: null, docs: [] });
+  it("gives adhoc the browser, the stack, the branch its ticket names, and nothing pushed", () => {
+    expect(TASKS.adhoc).toMatchObject({ browser: true, stack: true, branch: "none", onBulkParent: false, clock: null, docs: [] });
     expect(skillsFor("adhoc")).toEqual(["factory-rules", "factory-stack", "factory-capture"]);
     expect(TASKS.adhoc.base?.(ticket({ description: "**Branch:** release/2026-12-09\n\nTry the new quote builder." }))).toBe("release/2026-12-09");
     expect(TASKS.adhoc.base?.(ticket({ description: "Try the new quote builder." }))).toBeNull();
   });
 
-  it("gives explore the browser, the stack, origin/main only, and 20 minutes", () => {
-    expect(TASKS.explore).toMatchObject({ browser: true, stack: true, branch: "none", timeLimitMinutes: 20 });
+  it("gives explore the browser, the stack, and origin/main only", () => {
+    expect(TASKS.explore).toMatchObject({ browser: true, stack: true, branch: "none" });
     expect(skillsFor("explore")).toEqual(["factory-rules", "factory-stack"]);
   });
 });
@@ -162,10 +162,6 @@ describe("renderTemplate", () => {
 
 describe("runner files", () => {
   const tasks = Object.keys(TASKS) as TaskName[];
-
-  it("names the time limit in every prompt whose task has one, and in no other", () => {
-    for (const task of tasks) expect(promptTemplate(task).includes("{{timeLimitMinutes}}"), task).toBe(TASKS[task].timeLimitMinutes !== null);
-  });
 
   it("has a SKILL.md for every skill a task ships", () => {
     for (const task of tasks) {

@@ -29,7 +29,6 @@ What production does that the runner can't. A flow stopped by one is **blocked**
 - Every repo is under `~/bunny`, at `origin/{{base}}`, detached, and the stack runs that code. Nothing you commit leaves the runner.
 - Evidence directory: `{{evidenceDir}}`
 - Findings path: `{{findingsPath}}`
-- Time limit: {{timeLimitMinutes}} minutes. Plan for it: a flow you don't reach is reported as not reached, which tells Oscar the QA scope was too big.
 
 ## Steps
 
@@ -38,9 +37,9 @@ You run the QA scope; **walkers** walk it. A walker is a subagent you start with
 1. `factory-rules`: the rules for the whole run. Your findings are the run's output, so the Decisions list and any Gaps go in them.
 2. **Plan.** List the flows: the QA scope's own first, in its order, then any you add from the mode section. Each flow is one end-to-end path a user or an API client takes. Add no flow just to walk an open known defect's steps again: it is already reported.
    - Mark each flow **UI** or **API**, as the QA scope marks it when it does. When the QA scope's interface includes the UI, a flow a user can do in the app is a UI flow: walked in the browser, with the API only to seed its data or to check what the UI saved. Only what an API client alone does is an API flow.
-   - **Order: the UI flows first, then the API flows.** API calls are quicker, and done first they use up the time the UI needs: a QA scope that covers the UI and comes back with API results only has tested the half its users don't see.
+   - **Order: the UI flows first, then the API flows.** A QA scope that covers the UI and comes back with API results only has tested the half its users don't see.
 3. **The code hunt.** Start read-only subagents with the Agent tool, in parallel, in one message, over the code the mode section names: each reads a few of its files and returns suspects, each a possible defect with the steps that would show it. They read code only. Each suspect becomes an extra flow to try.
-4. **Walk every flow, a few to a walker, one walker at a time**: there is one browser and one database. Group the flows, and the suspects, by the screen or API resource they share, two to four flows to a walker, so a run has about four to six walkers: each one pays for loading the stack and the app afresh. A suspect goes to the walker whose flows share its screen. Before each, run `date`, and give the walker a time to report by that leaves the walkers after it their share of the time left, and you 10 minutes for the findings. Brief it in a few lines, each flow in one line as planned:
+4. **Walk every flow, a few to a walker, one walker at a time**: there is one browser and one database. Group the flows, and the suspects, by the screen or API resource they share, two to four flows to a walker, so a run has about four to six walkers: each one pays for loading the stack and the app afresh. A suspect goes to the walker whose flows share its screen. Brief it in a few lines, each flow in one line as planned:
 
    ```
    Read {{runDir}}/walk.md and follow it.
@@ -49,10 +48,9 @@ You run the QA scope; **walkers** walk it. A walker is a subagent you start with
    Suspect 2: <the suspect and the steps that would show it>
    Flow 4 walks known <ref> (item <n>): its Steps are in {{knownDefectsPath}}
    Evidence prefix: walker2
-   Report by: 14:52
    ```
 
-   `walk.md` has each walker call `factory-stack` and `factory-capture` first, and leave in `/tmp/qa-notes.md` what the next needs (login, credentials, seeded ids), so leave that to them. A walker that reports a flow `Not finished` with time still left gets a second walker to finish it; otherwise the flow is not reached.
+   `walk.md` has each walker call `factory-stack` and `factory-capture` first, and leave in `/tmp/qa-notes.md` what the next needs (login, credentials, seeded ids), so leave that to them. A flow a walker reports `Not finished` gets a second walker to finish it. Only one that second walker can't finish either is not reached: say why.
 5. **Each failure a walker reports** comes with its Steps, Expected, Actual, evidence, video, where it is in the code, and how often it reproduced. One it couldn't reproduce is a suspect, not a defect. For the rest:
    - Check it against the known defects, in the file. A match to an **open** one is not a new defect: record it with that ticket's id, and the factory comments on that ticket. A match to a **done** one is a regression: record it with the done ticket's id, and the factory files it as a new ticket that names the done one.
    - A known ticket that lists several defects is matched item by item: say which item this is.

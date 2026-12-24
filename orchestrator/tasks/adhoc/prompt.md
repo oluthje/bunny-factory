@@ -17,14 +17,13 @@ Every open Bug ticket in the team, and those done in the last 60 days: {{knownCo
 - Every repo is under `~/bunny`, at `origin/{{base}}`, detached, and the stack runs that code. Nothing you commit leaves the runner.
 - Evidence directory: `{{evidenceDir}}`
 - Report path: `{{reportPath}}`
-- Time limit: {{timeLimitMinutes}} minutes, from when you start. Leave 5 for the report. Read the clock as `factory-rules` says now and then. Stop for the report when 5 or fewer are left, and say in it what you didn't get to.
 
 ## Steps
 
 1. `factory-rules`: the rules for the whole run. Your report is the run's output, so the Decisions list and any Gaps go in it.
 2. `factory-stack`: the repos, the running stack, login and the runner gaps.
 3. `factory-capture`: screenshots and videos, and how to check them.
-4. **Read the brief.** Write down, for yourself, what Oscar wants out of this run: a list of issues, an answer, a comparison, a walkthrough. Where the brief is vague, pick the reading that gives him the most to act on, and record the pick under Decisions. Where it names a feature, find it in the code and the recent commits first, so you know what it's meant to do before you try it.
+4. **Read the brief.** Write down, for yourself, what Oscar wants out of this run: a list of issues, an answer, a comparison, a walkthrough. Where the brief is vague, pick the reading that gives him the most to act on, and record the pick under Decisions. Then list what has to be tried or answered for the brief to be met: the run is over when each item is done or blocked. Where it names a feature, find it in the code and the recent commits first, so you know what it's meant to do before you try it.
 5. **Do it.** Use the running stack and the browser the way a user or an API client would, and the code to explain what you see. Seed data through the API or `bunny-stack run api bin/rails runner`; seeding is setup, never the step that shows a problem.
 6. **Back every claim with evidence**: `repo/path/to/file.rb:42`, a command's output, or a capture in the evidence directory. A capture goes in the report as `![what it shows]({{evidenceDir}}/<name>.png)` (or `.mp4`). Never report what you didn't see.
 7. **Each issue you find:**

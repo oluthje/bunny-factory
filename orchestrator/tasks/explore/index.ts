@@ -1,7 +1,7 @@
 // `explore` checks the ticket against the code on the run's base (origin/main, or a bulk branch), read-only, and ends with findings and
 // a verdict. The factory posts the findings on the ticket, tagged so a later explore run and
 // implement can find them, and the verdict picks the next label: an easy call queues implement.
-// It gets the browser for UI claims and a short time limit. The tree of its prompt is in tasks/README.md.
+// It gets the browser for UI claims. The tree of its prompt is in tasks/README.md.
 import { questionReport } from "../../src/questions.ts";
 import { publishEvidence } from "../../src/evidence.ts";
 import { taskLabel } from "../../src/labels.ts";
@@ -18,7 +18,6 @@ export const explore: Task = {
   stack: true,
   branch: "none",
   base: null,
-  timeLimitMinutes: 20,
   clock: null,
   onBulkParent: false,
   reviewsBatch: false,
@@ -26,7 +25,7 @@ export const explore: Task = {
   watch: null,
 };
 
-async function prepare({ step, runId, ticket, localDir, timeLimitMinutes }: RunContext): Promise<Prepared> {
+async function prepare({ step, runId, ticket, localDir }: RunContext): Promise<Prepared> {
   // Oscar's comments, and the last findings if the ticket was explored before.
   const thread = await step.run("gather-thread", async () => renderThread(await ticketComments(ticket.id)));
 
@@ -53,10 +52,10 @@ async function prepare({ step, runId, ticket, localDir, timeLimitMinutes }: RunC
 
       const head = !findings
         ? timedOut
-          ? `Timed out after ${timeLimitMinutes} minutes without writing findings.`
+          ? "Stopped as hung, without writing findings."
           : "Finished without writing findings."
         : timedOut
-          ? `Timed out after ${timeLimitMinutes} minutes. These findings may be unfinished.`
+          ? "Stopped as hung. These findings may be unfinished."
           : verdict === "easy-call"
             ? "Explored: **easy call**."
             : verdict === "human-needed"

@@ -4,7 +4,7 @@
 // and with the findings a review handed back when that review queued the run (tasks/review/findings.ts).
 // It uses its own change with `factory-verify` and reviews it with `factory-code-review`, fixing what
 // either finds, and ends with commits, a PR body and a verify result; a change it left broken waits on
-// Oscar instead of going on to CI (verify.ts). It has no time limit: it works until it's finished.
+// Oscar instead of going on to CI (verify.ts).
 // The tree of its prompt is in tasks/README.md.
 import { isBulkBranch } from "../../src/bulk.ts";
 import { config } from "../../src/config.ts";
@@ -42,7 +42,6 @@ export const implement: Task = {
   stack: true,
   branch: "optional",
   base: null,
-  timeLimitMinutes: null,
   clock: null,
   onBulkParent: true, // fixes the PR from a bulk parent's branch into main
   reviewsBatch: false,
@@ -158,7 +157,7 @@ async function prepare({ step, runId, ticket, branch, base, localDir, heads, ope
           passError ? `⚠️ No thread replies: ${passError}` : null,
           pushed.length === 0
             ? timedOut
-              ? "Stopped with no commits: Claude hung and never finished."
+              ? "Stopped as hung, with no commits."
               : "Finished without committing any changes."
             : null,
           // With PRs, the body lives there; without, it explains what happened.

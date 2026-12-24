@@ -10,7 +10,7 @@ tasks/
     ├── extract.md      the structured pass's prompt; reaches the runner
     ├── *.md            docs the prompt points at, listed in the task's `docs`; reach the runner
                         at {{runDir}}/<file>, read when their step comes up
-    ├── index.ts        the task: its skills, browser, branch, time limit, and its part of the run
+    ├── index.ts        the task: its skills, browser, branch, and its part of the run
     │                   (inputs before it, the structured pass, what it does with the work, what it hands off to)
     ├── prompt.ts       its own placeholders in prompt.md (pure)
     └── *.ts, *.test.ts its pure logic, tested next to it
@@ -18,6 +18,8 @@ tasks/
 
 The engine that runs every task is in `src/`, and knows no task by name: the contract is the `Task` type in `src/task.ts`. Skills and Claude Code's settings are in [../runner-files/](../runner-files/README.md).
 
+
+No task has a time limit: a run works until it's finished. The engine stops only a Claude that hangs, after 24 hours (`HUNG_AFTER_MINUTES` in `src/functions/run-ticket.ts`), and still collects its commits and files.
 
 Runs start only from a ticket's `oscar-factory:<task>` label, and every run ends by moving the ticket's labels on. A task with a `clock` doesn't change that: on its cron the factory files a ticket with the task's label (`src/functions/clock.ts`), and `pick-up-tickets` starts the run. Each task decides what comes next (its `conclude` sets `next`: a task, `human` to wait on Oscar, or `done`), and `src/transitions.ts` moves the labels, holding back any run that didn't succeed. A task's `prepare` can also end the run before any runner, with a `Stop`.
 
@@ -35,11 +37,9 @@ Starts from: the `oscar-factory:implement` label. The factory picks one of two m
 
 Ends with: commits and a PR body. The factory pushes without force, opens a draft PR per newly changed repo, and replaces the body of the open ones. A repo whose branch ends with no diff from its base gets no PR (an update that reverted an earlier attempt leaves one). On an update it also posts a reply on each thread. If the run left a diff in a repo and its verify result says the change works, the ticket's label becomes `oscar-factory:fix-ci`, which waits for CI before review. A change still broken when used, or a run that wrote no readable result, waits on Oscar instead (`verify.ts`): the PR stays a draft, and the ticket gets the result in a comment tagged `verify failure`, which the next `implement` run is given to fix first.
 
-It has no time limit: it works until it's finished. The engine stops only a Claude that hangs, after 24 hours (`HUNG_AFTER_MINUTES`), and still collects its commits.
-
 ```
 implement/prompt.md          one prompt for both modes: {{mode}}, {{start}} and {{feedback}} differ
-├── 1. factory-rules                headless decisions, time budget, gaps
+├── 1. factory-rules                headless decisions, no time limit, gaps
 ├── 2. factory-stack                the repos and the running Bunny stack: services, specs, login, runner gaps
 ├── 3. factory-capture              how to take screenshots and videos, and check them
 │   factory-evidence             steps 1–2: classify the change, capture the "before" on origin/main
@@ -78,7 +78,7 @@ When Oscar's flag `oscar-factory:skip-review` is on the ticket, or on its parent
 
 On red, the agent gets each failed check with its log up to the last error (`logs.ts`; GitHub Actions jobs only, other checks give their summary). It reproduces the failure, checks whether `origin/<base>` fails the same way, fixes it in the ticket's code, and commits. The factory pushes without force, posts the fix on each PR, and hands the ticket back to `oscar-factory:fix-ci`, which waits for CI on the new head. Nothing committed, a timeout, or a failure the base has too waits on Oscar. Before any runner, a check that fails on the base's head as well stops for Oscar (gates.ts `alsoRedOnBase`), and so does red CI once 3 fix runs (`FIX_ROUNDS`) since the last `implement` run haven't made it green.
 
-It gets the stack for running checks, no browser, and 30 minutes. It has no structured pass.
+It gets the stack for running checks, and no browser. It has no structured pass.
 
 ```
 fix-ci/prompt.md             each red PR's failed checks, with their log excerpts, and the fix round
@@ -169,7 +169,7 @@ Starts from: the `oscar-factory:resolve` label, which a `merge` run that found a
 
 Ends with: `origin/<base>` merged into the branch (a merge commit, never a rebase), conflicts resolved, and the typecheck and specs of the touched files run. The factory pushes without force, posts the resolution on each PR, and hands the ticket back to `oscar-factory:merge`, skipping `review`: merge judges the new head again and waits for CI. On a bulk parent it fixes the batch's PR into `main` and waits on Oscar. A run that can't resolve without changing what the base built, or dropping part of the ticket, aborts the merge, commits nothing, and waits on Oscar with the reason.
 
-It gets the stack for specs, no browser, and 30 minutes. It has no structured pass.
+It gets the stack for specs, and no browser. It has no structured pass.
 
 ```
 resolve/prompt.md            each open PR, with why it needs the base: conflicts, or behind
@@ -189,7 +189,7 @@ Starts from: the `oscar-factory:explore` label, which Oscar sets. It's optional:
 
 Ends with: findings and a verdict, and no commits. The factory posts the findings on the ticket, with any screenshots inline, as a comment tagged `explore findings`, with its open questions as question cards above them. On `easy-call` the ticket's label becomes `oscar-factory:implement`; on `human-needed`, a timeout or no readable verdict, it waits on Oscar.
 
-It works on `origin/main` only (`branch: "none"`): every repo is detached, the ticket's branch is never fetched, and nothing is pushed. It gets the browser for UI claims, and 20 minutes.
+It works on `origin/main` only (`branch: "none"`): every repo is detached, the ticket's branch is never fetched, and nothing is pushed. It gets the browser for UI claims.
 
 ```
 explore/prompt.md            Oscar's comments on the ticket, and the last findings if it was explored before
@@ -214,9 +214,9 @@ explore/extract.md           not called by the agent: the factory resumes the se
 
 Starts from: the `oscar-factory:adhoc` label, on a ticket Oscar files by hand whose description is an open-ended brief: "try the new quote builder and tell me what's off", "find out how proration treats a mid-period seat change". An optional `**Branch:** <name>` line picks the branch it works on (`qa/scope.ts` `branchOf`); without one, `main`.
 
-Ends with: a report, and no commits. The factory uploads the captures the report names and posts it on the ticket as written, captures inline, as a comment tagged `adhoc report`. The ticket always waits on Oscar: he picks which findings become tickets, or replies and puts the label back, and the next run gets his comments and the last report. A timed-out run posts what it wrote, flagged as maybe unfinished. There is no structured pass: nothing is routed on the report.
+Ends with: a report, and no commits. The factory uploads the captures the report names and posts it on the ticket as written, captures inline, as a comment tagged `adhoc report`. The ticket always waits on Oscar: he picks which findings become tickets, or replies and puts the label back, and the next run gets his comments and the last report. A run stopped as hung posts what it wrote, flagged as maybe unfinished. There is no structured pass: nothing is routed on the report.
 
-It works on `origin/<base>` (`branch: "none"`): every repo is detached and nothing is pushed. It gets the stack, the browser and 45 minutes. `prepare` gives it the known defects as `qa` does (`qa/defects.ts`), so an issue already ticketed is named, not reported again.
+It works on `origin/<base>` (`branch: "none"`): every repo is detached and nothing is pushed. It gets the stack and the browser. `prepare` gives it the known defects as `qa` does (`qa/defects.ts`), so an issue already ticketed is named, not reported again.
 
 ```
 adhoc/prompt.md              the brief, Oscar's comments and the last report (renderThread), how many
@@ -247,7 +247,7 @@ Each ticket is titled `Refactor: <finding>`, has the finding's report card as it
 
 Before any runner, `prepare` gathers every ticket with the `oscar-factory:candidate` label: its state, and Oscar's last comment where he cancelled it. The prompt carries them, the structured pass may name only those as already proposed, and the selection dedupes against them.
 
-It works on `origin/main` only (`branch: "none"`), across every repo, with no stack and no browser, and 40 minutes.
+It works on `origin/main` only (`branch: "none"`), across every repo, with no stack and no browser.
 
 ```
 refactor-scan/prompt.md      the ticket's description as the direction, and the earlier candidates
@@ -279,7 +279,7 @@ Ends with: proposals, and no commits. The factory posts them as one comment tagg
 
 **The QA verdict** is qa-plan's `watch` (`verdict.ts`), not a run. Linear's webhook tells it when a sub-ticket of an `oscar-factory:qa-release` ticket changes, or a ticket related to one does, such as a defect ticket's priority or state (see `Task.watch` in `src/task.ts`). Once every filed QA scope, a sub-ticket titled `QA: …` and not cancelled, has finished, it posts the QA verdict on the qa-plan ticket, tagged `qa verdict`. A QA scope has finished when its last run's report is its coverage, and no `qa` run is queued or working: a run that failed without coverage holds the QA verdict back. The verdict is set by rule: no-go on any Blocker, go with caveats on any High, otherwise go. It counts the tickets each QA scope's last coverage names, the ones it filed and the known ones that reproduced, each at its Linear priority now (Urgent is Blocker; no priority counts as Low): Oscar regrades a defect by changing its priority. A Canceled ticket doesn't count. A ticket marked a duplicate counts once with the ticket it duplicates, at the graver severity, and a ticket two QA scopes hit counts once. Under the verdict come a row per QA scope (passed, defects by severity, blocked, not reached), the Blockers and Highs with their titles, the commits tested, and **Needs a human**: the proposals' list and every blocked flow. It ends with a fingerprint, and is posted again only when that changes: a priority, a ticket cancelled or marked a duplicate, a QA scope run again or one more filed. A coverage posted before defects were tickets still reads: its counts and its known tickets count, its `QA-n` comments don't.
 
-Before any runner, the run's base is the ticket's `**Branch:**` line, and `prepare` gathers what steers the plan by its mode (verify fixes: the release changes; find bugs with no focus: the churn, what landed on the branch in the last 30 days; find bugs with a focus: nothing), the known defects and their file, and the runner gaps, plus the last proposals, every reply of Oscar's since the first proposals, the QA scopes already filed, and **Already covered**: the open QA scopes, with their flows, that other `qa-release` tickets filed on the same branch, and, for find bugs, **Already walked**: the QA scopes of the branch whose last `qa` run finished in the last 30 days, each flow with its result (`parseCoverage`'s `walked`). The runner has no Linear access, so it can't read the other plans itself. It gets no stack and no browser, `branch: "none"`, and 30 minutes.
+Before any runner, the run's base is the ticket's `**Branch:**` line, and `prepare` gathers what steers the plan by its mode (verify fixes: the release changes; find bugs with no focus: the churn, what landed on the branch in the last 30 days; find bugs with a focus: nothing), the known defects and their file, and the runner gaps, plus the last proposals, every reply of Oscar's since the first proposals, the QA scopes already filed, and **Already covered**: the open QA scopes, with their flows, that other `qa-release` tickets filed on the same branch, and, for find bugs, **Already walked**: the QA scopes of the branch whose last `qa` run finished in the last 30 days, each flow with its result (`parseCoverage`'s `walked`). The runner has no Linear access, so it can't read the other plans itself. It gets no stack and no browser, and `branch: "none"`.
 
 ```
 qa-plan/prompt.md            the focus (the ticket's description), the last proposals, Oscar's replies, the
@@ -291,7 +291,7 @@ qa-plan/prompt.md            the focus (the ticket's description), the last prop
 ├── 2. map the product              areas and flows, from routes, pages, schema.graphql and docs-developer
 ├── 3–4. split by area              only the areas the mode section points at, every flow in exactly one;
 │                                   depth where it points hardest; one thing to check a flow, marked (UI) or (API), riskiest
-│                                   first; sized to one qa run (tasks/qa/scope.ts's budget, checked by the
+│                                   first; sized to one qa run (tasks/qa/scope.ts's cap, checked by the
 │                                   structured pass); runner-gap-only flows → Needs a human
 ├── 5. a later run                  revise what Oscar asked; accepted stays accepted; dropped leaves
 ├── 6. the proposals                a section per QA scope in the QA scope's own shape, then Needs a human /
@@ -315,7 +315,7 @@ Ends with: findings and evidence, and no commits. The factory uploads the eviden
 - **A match to an open Bug ticket** is a comment on it, "Reproduced on" the branch and its commits, with the item when the ticket lists several, the run's severity and the fresh evidence, and the ticket is related to the QA scope.
 - **An open known defect whose steps passed** gets "No longer reproduces on", fixed (naming the release change) or not reproduced, for the item walked. Nothing is closed.
 
-Then the coverage summary, tagged `qa coverage`: a head counting new defects and known ones that still reproduce apart, a row per flow, linked to its evidence or its ticket, a **UI not covered** line when the QA scope's `**Interface:**` includes the UI and UI flows went unwalked (the QA verdict lists it under Needs a human), a **No picture** line naming the UI flows walked without a screenshot or video, the commits tested, and the passing evidence and the suspects folded. A run that succeeds ends done: the tickets are its result. A timed-out run with readable coverage files and posts it too, and waits on Oscar: its unreached flows say how far it got. When the follow-up pass fails, every new defect is filed anyway and the report says they may duplicate another QA scope's.
+Then the coverage summary, tagged `qa coverage`: a head counting new defects and known ones that still reproduce apart, a row per flow, linked to its evidence or its ticket, a **UI not covered** line when the QA scope's `**Interface:**` includes the UI and UI flows went unwalked (the QA verdict lists it under Needs a human), a **No picture** line naming the UI flows walked without a screenshot or video, the commits tested, and the passing evidence and the suspects folded. A run that succeeds ends done: the tickets are its result. A run stopped as hung with readable coverage files and posts it too, and waits on Oscar: its unreached flows say how far it got. When the follow-up pass fails, every new defect is filed anyway and the report says they may duplicate another QA scope's.
 
 Before any runner, the run's base is the ticket's `**Branch:**` line (`Task.base`; `main` without one), and `prepare` gathers:
 - the release changes, for verify fixes only: each repo's first-parent commits in `production..<branch>`, with their PRs and the tickets they name, up to 100 per repo (`release.ts`). None on `production` itself. Find bugs gets none: its code hunt reads the area's own code.
@@ -323,7 +323,7 @@ Before any runner, the run's base is the ticket's `**Branch:**` line (`Task.base
 - the label rules, from the team's labels and their descriptions (`bug-labels.ts`), for the tickets it files.
 - the runner gaps, from `factory-stack`'s "Runner gaps" section, so the list lives in one place.
 
-It gets the stack and the browser, `branch: "none"` on its base, and 90 minutes.
+It gets the stack and the browser, and `branch: "none"` on its base.
 
 ```
 qa/prompt.md                 the QA scope (the ticket's description), the mode section (renderMode), how many
@@ -335,8 +335,8 @@ qa/prompt.md                 the QA scope (the ticket's description), the mode s
 ├── 3. the code hunt                read-only subagents, in parallel, over the area's own code (find bugs) or
 │                                   the release changes (verify fixes): suspects only
 ├── 4. walk every flow              two to four flows to a walker, grouped by screen with their suspects,
-│                                   one walker at a time (one browser, one database), each briefed with a
-│                                   time to report by:
+│                                   one walker at a time (one browser, one database), each with a
+│                                   short brief:
 │   └── qa/walk.md                  a walker's brief, uploaded to ~/run/walk.md: factory-stack, then
 │       ├── factory-stack           factory-capture; the notes earlier walkers left; UI in the browser, API
 │       └── factory-capture         as an external client; evidence for every result; each failure reproduced
@@ -384,7 +384,7 @@ Before any runner, `prepare` reads `invariants.md` and looks up the ticket's inv
 - the label rules (`qa/bug-labels.ts`), in the prompt and as `~/run/label-rules.md` for the structured pass.
 - the runner gaps, from `factory-stack`'s "Runner gaps" section.
 
-It gets the stack and the browser, `branch: "none"` on `main`, and 60 minutes.
+It gets the stack and the browser, and `branch: "none"` on `main`.
 
 ```
 hunt/prompt.md               the ticket, the invariant (renderInvariant), how many known defects there are

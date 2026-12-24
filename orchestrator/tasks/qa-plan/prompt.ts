@@ -10,7 +10,7 @@ import { artifact } from "../../src/runner-paths.ts";
 import { KNOWN_DEFECTS } from "../qa/defects.ts";
 import { CHURN_DAYS } from "../qa/release.ts";
 import type { WalkedFlow } from "../qa/report.ts";
-import { FLOW_MINUTES, QA_TIME_LIMIT_MINUTES, SCOPE_BUDGET_MINUTES } from "../qa/scope.ts";
+import { FLOW_MINUTES, SCOPE_BUDGET_MINUTES } from "../qa/scope.ts";
 import { MODE_WORDS, type QaMode } from "../qa/scope.ts";
 import { latestProposals } from "./proposals.ts";
 
@@ -69,7 +69,6 @@ export function promptVars(args: { thread: string; mode: string; knownDefects: s
   return {
     proposalsPath: PROPOSALS,
     knownDefectsPath: KNOWN_DEFECTS,
-    qaTimeLimit: String(QA_TIME_LIMIT_MINUTES),
     uiMinutes: String(FLOW_MINUTES.UI),
     apiMinutes: String(FLOW_MINUTES.API),
     scopeBudget: String(SCOPE_BUDGET_MINUTES),

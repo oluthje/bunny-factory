@@ -28,7 +28,7 @@ describe("parseProposals", () => {
   it("refuses a QA scope still proposed that won't fit one qa run, and leaves an accepted one as Oscar accepted it", () => {
     const flows = Array.from({ length: 9 }, (_, i) => `Card input ${i + 1} (UI)`);
     const big = parseProposals(output(proposals([scope({ interface: "UI", flows })])), false);
-    expect(!big.ok && big.error).toContain("QA scope 1 (Portal checkout) is 72 minutes of flows, over the 64 a qa run has: split it in two.");
+    expect(!big.ok && big.error).toContain("QA scope 1 (Portal checkout) is 72 minutes of flows, over the 64 a QA scope may have: split it in two.");
     expect(parseProposals(output(proposals([scope({ interface: "UI", flows: flows.slice(1) })])), false).ok).toBe(true);
     expect(parseProposals(output(proposals([scope({ accepted: true, flows: ["Unmarked, from before marks"] })])), true).ok).toBe(true);
   });

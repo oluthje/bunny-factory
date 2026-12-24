@@ -1,5 +1,5 @@
 // The run prompt: tasks/<task>/prompt.md filled in for one ticket. The engine fills what every task
-// shares (the ticket, the run's branch and base, the evidence dir, the run dir, the time limit); the
+// shares (the ticket, the run's branch and base, the evidence dir, the run dir); the
 // task's `prepare` supplies the rest.
 import fs from "node:fs";
 import path from "node:path";
@@ -49,11 +49,9 @@ export function buildPrompt(args: {
   ticket: Ticket;
   branch: string;
   base: string;
-  /** Null for a task with no limit, whose prompt then can't name one: `{{timeLimitMinutes}}` throws. */
-  timeLimitMinutes: number | null;
   vars: Record<string, string>;
 }): string {
-  const { task, ticket, branch, base, timeLimitMinutes, vars } = args;
+  const { task, ticket, branch, base, vars } = args;
   return renderTemplate(promptTemplate(task), {
     ...vars,
     identifier: ticket.identifier,
@@ -64,6 +62,5 @@ export function buildPrompt(args: {
     base,
     evidenceDir: EVIDENCE_DIR,
     runDir: RUN_DIR,
-    ...(timeLimitMinutes === null ? {} : { timeLimitMinutes: String(timeLimitMinutes) }),
   });
 }

@@ -18,7 +18,6 @@ Each with its CI, which has finished and is green, its body, the factory review 
 
 - Branch, already checked out in every repo with a PR: `{{branch}}`
 - Verdict path: `{{verdictPath}}`
-- Time limit: {{timeLimitMinutes}} minutes. Reading is all this run does: aim to finish well inside it.
 
 ## Steps
 

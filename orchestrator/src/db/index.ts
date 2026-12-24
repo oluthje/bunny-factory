@@ -95,8 +95,8 @@ export function countRunsAfter(ticketId: string, task: string, since: string): n
 }
 
 /**
- * Whether the ticket's latest run of `task` that handed it to `next` was stopped before Claude
- * finished, at its time limit or as hung: Claude never exited, so `claudeExitCode` stayed null. A
+ * Whether the ticket's latest run of `task` that handed it to `next` was stopped as hung:
+ * Claude never exited, so `claudeExitCode` stayed null. A
  * run that handed off got as far as Claude, so a null there is a timeout, not a run that stopped before any runner. False when there's no such run.
  */
 export function handOffTimedOut(ticketId: string, task: string, next: string): boolean {
