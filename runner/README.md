@@ -54,6 +54,9 @@ These files copy settings from the team's setup. When those change, update them:
   `integration-tests/.ruby-version` (the warm build fails when they differ).
 - `Dockerfile` pins Playwright, and with it the Chromium build: chromedriver is fetched to match it.
   Bumping `PLAYWRIGHT_VERSION` moves the browser for every run, so try a run before rolling out.
+- `Dockerfile` pins Claude Code (`CLAUDE_CODE_VERSION`), and with it the model runs use: they ask for
+  `opus`, and each release decides which Opus that is. No rebuild moves it, the weekly one included,
+  so bump it when a new release or model is out.
 - `Dockerfile` copies the PrinceXML major version and font packages from `api/Dockerfile`.
 - `stack/queue.yml` consumes every queue `api/config/queue.yml` consumes (`chat`, `default`,
   `solid_queue_recurring`, `documents_check`, `usage`). A queue no worker consumes takes jobs and
