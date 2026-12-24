@@ -9,6 +9,8 @@ import { DAY_MS as DAY, DISK_LOW, factoryMode, plural, span, type FactoryState, 
 export type StatusInput = {
   now: Date;
   state: FactoryState;
+  /** Whether candidates are built without asking Oscar first (`fac auto-refactor`). */
+  autoRefactor: boolean;
   /** Whether this machine picks tickets up at all: FACTORY_POLL is `on`. */
   polling: boolean;
   /** The commit this image was built from, and when it was deployed; null for a local checkout. */
@@ -124,6 +126,7 @@ export function renderStatus(input: StatusInput): string {
     : ["  none"];
   return [
     stateLine(input),
+    `Refactors  ${input.autoRefactor ? "automatic: candidates go straight to implement" : "ask first: candidates go to explore, then wait on you"}`,
     "",
     `In flight  ${input.inFlight.length} of ${input.maxRuns}`,
     ...inFlight,

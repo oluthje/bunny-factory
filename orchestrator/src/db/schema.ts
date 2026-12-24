@@ -45,8 +45,9 @@ export const cursors = sqliteTable("cursors", {
 });
 
 /**
- * One row (id 1): whether the factory takes new runs, set by `fac start` and `fac stop`
- * (scripts/factory.ts). It survives deploys and restarts. No row means running.
+ * One row (id 1): whether the factory takes new runs, set by `fac start` and `fac stop`, and whether
+ * candidates are built without asking Oscar, set by `fac auto-refactor` (scripts/factory.ts). It
+ * survives deploys and restarts. No row means running, with auto-refactor on.
  */
 export const factoryState = sqliteTable("factory_state", {
   id: integer("id").primaryKey(),
@@ -54,6 +55,8 @@ export const factoryState = sqliteTable("factory_state", {
   changedAt: text("changed_at").notNull(),
   /** When pick-up-tickets last fetched tickets, for `fac status`. The column keeps its old name. */
   lastPolledAt: text("last_polled_at"),
+  /** On, a refactor-scan run's candidates go straight to implement; off, to explore, which asks Oscar on the ticket. */
+  autoRefactor: integer("auto_refactor", { mode: "boolean" }).notNull().default(true),
 });
 
 /**

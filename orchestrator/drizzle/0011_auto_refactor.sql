@@ -1,0 +1,1 @@
+ALTER TABLE `factory_state` ADD `auto_refactor` integer DEFAULT true NOT NULL;

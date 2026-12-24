@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BAR, CANDIDATE_CAP, candidateTicket, decide, parseScanResult, renderEarlier, scanReport, toFile, type Earlier, type Finding } from "./candidates.ts";
+import { BAR, CANDIDATE_CAP, candidateTask, candidateTicket, decide, parseScanResult, renderEarlier, scanReport, toFile, type Earlier, type Finding } from "./candidates.ts";
 
 const finding = (over: Partial<Finding> = {}): Finding => ({
   title: "Invoice totals: move pricing onto LineItem",
@@ -112,13 +112,36 @@ describe("decide", () => {
   });
 });
 
+describe("candidateTask", () => {
+  it("builds the candidate with auto-refactor on, and asks Oscar on the ticket with it off", () => {
+    expect(candidateTask(true)).toBe("implement");
+    expect(candidateTask(false)).toBe("explore");
+  });
+});
+
 describe("candidateTicket", () => {
+  const scan = { identifier: "REC-9", url: "https://linear.app/x/REC-9" };
+
   it("makes the report card the description, with its score, and links back to the scan", () => {
-    const t = candidateTicket(finding(), { identifier: "REC-9", url: "https://linear.app/x/REC-9" });
+    const t = candidateTicket(finding(), scan, true);
     expect(t.title).toBe("Refactor: Invoice totals: move pricing onto LineItem");
     expect(t.description.startsWith("**Friction removed:** 4")).toBe(true);
     expect(t.description).toContain("[REC-9](https://linear.app/x/REC-9)");
     expect(t.description).toContain("friction removed 4, blast radius 1");
+  });
+
+  it("says what done means, since the card is the spec, and leaves the deepening out", () => {
+    for (const auto of [true, false]) {
+      const { description } = candidateTicket(finding(), scan, auto);
+      expect(description).toContain("### Done when");
+      expect(description).toContain("nothing behaves differently");
+      expect(description).toContain("not part of this ticket");
+    }
+  });
+
+  it("leaves the decision to Oscar only with auto-refactor off", () => {
+    expect(candidateTicket(finding(), scan, true).description).not.toContain("Oscar's call");
+    expect(candidateTicket(finding(), scan, false).description).toContain("Oscar's call");
   });
 });
 
@@ -147,10 +170,11 @@ describe("scanReport", () => {
         [earlier()],
       ),
       filed,
+      auto: true,
       reportUrl: "https://uploads.linear.app/r.html",
       markdown: "## Invoice totals\n\n…",
     });
-    expect(out).toContain("Scanned: 3 findings. Filed 1, each queued for its grill.");
+    expect(out).toContain("Scanned: 3 findings. Filed 1, each queued for `implement`.");
     expect(out).toContain("- **3** (4 − 1) · Invoice totals: move pricing onto LineItem → [REC-10](https://linear.app/x/REC-10): Pricing moves");
     expect(out).toContain("- **3** (4 − 1) · Mailer layout (proposed before in REC-1: no ticket): Pricing moves");
     expect(out).toContain("- **0** (2 − 2) · Quote totals (under the bar of 2: no ticket): Pricing moves");
@@ -160,13 +184,14 @@ describe("scanReport", () => {
 
   it("marks a finding past the cap as having no ticket", () => {
     const four = ["A", "B", "C", "D"].map((title) => finding({ title }));
-    const out = scanReport({ decisions: decide(four, []), filed: [filed[0]!, filed[0]!, filed[0]!], reportUrl: null, markdown: "x" });
+    const out = scanReport({ decisions: decide(four, []), filed: [filed[0]!, filed[0]!, filed[0]!], auto: false, reportUrl: null, markdown: "x" });
+    expect(out).toContain("Filed 3, each queued for `explore`, which asks Oscar on the ticket.");
     expect(out).toContain("· D (over the cap of 3: no ticket)");
     expect(out).not.toContain("📄");
   });
 
   it("says when nothing was filed", () => {
-    const out = scanReport({ decisions: decide([finding({ friction: 1, card: "" })], []), filed: [], reportUrl: null, markdown: "x" });
+    const out = scanReport({ decisions: decide([finding({ friction: 1, card: "" })], []), filed: [], auto: true, reportUrl: null, markdown: "x" });
     expect(out).toContain("Scanned: 1 finding. No ticket filed.");
   });
 });

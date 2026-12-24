@@ -9,6 +9,7 @@ const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toIS
 const input = (over: Partial<StatusInput> = {}): StatusInput => ({
   now,
   state: "running",
+  autoRefactor: true,
   polling: true,
   deploy: { commit: "276d003abcdef", at: ago(120) },
   maxRuns: 3,
@@ -30,6 +31,11 @@ describe("renderStatus", () => {
     expect(lineWith(out, "State")).toContain("running");
     expect(lineWith(out, "State")).toContain("276d003");
     expect(lineWith(out, "State")).toContain("2h ago");
+  });
+
+  it("shows whether candidates are built without asking", () => {
+    expect(lineWith(renderStatus(input()), "Refactors")).toContain("automatic");
+    expect(lineWith(renderStatus(input({ autoRefactor: false })), "Refactors")).toContain("ask first");
   });
 
   it("shows draining with how many runs are left", () => {

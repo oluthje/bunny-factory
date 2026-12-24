@@ -38,9 +38,13 @@ export function parseExploreResult(
   return parsed.ok ? { ok: true, ...parsed.value } : parsed;
 }
 
-/** What an explore run hands off to: only an easy call goes straight on; anything else, or no readable verdict, waits for Oscar. */
-export function handOff(verdict: ExploreVerdict | null): Next {
-  return verdict === "easy-call" ? "implement" : "human";
+/**
+ * What an explore run hands off to: only an easy call goes straight on; anything else, or no readable
+ * verdict, waits for Oscar. So does every candidate: it's explored because Oscar wants to be asked
+ * before a refactor nobody asked for is built.
+ */
+export function handOff(verdict: ExploreVerdict | null, candidate: boolean): Next {
+  return verdict === "easy-call" && !candidate ? "implement" : "human";
 }
 
 export function verdictRetryPrompt(error: string): string {

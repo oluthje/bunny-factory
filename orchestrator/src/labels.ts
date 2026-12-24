@@ -19,9 +19,8 @@ export const NO_AUTO_MERGE_LABEL = `${LABEL_PREFIX}no-auto-merge`;
  */
 export const CANDIDATE_LABEL = `${LABEL_PREFIX}candidate`;
 /**
- * Set by the factory on a candidate's ticket when a refactor-scan run files it: the candidate
- * waits for its grill with Oscar, and the label comes off when he approves it. A flag, not a task:
- * it queues no run.
+ * Set by `fac grill`, or by Oscar, on a ticket he wants to be grilled about in Slack: it waits for
+ * its grill, and the label comes off when he approves it. A flag, not a task: it queues no run.
  */
 export const GRILL_LABEL = `${LABEL_PREFIX}grill`;
 /**

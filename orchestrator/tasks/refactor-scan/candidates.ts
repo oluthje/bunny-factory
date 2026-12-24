@@ -7,7 +7,7 @@ import { quote } from "../../src/comments.ts";
 import { plural } from "../../src/logic.ts";
 import { parseStructuredOutput, structuredRetryPrompt, toCliJsonSchema } from "../../src/structured.ts";
 
-/** The most candidates one scan files tickets for: a throttle on what reaches Oscar's grill queue. */
+/** The most candidates one scan files tickets for: a throttle on what is built, or asked of Oscar, at once. */
 export const CANDIDATE_CAP = 3;
 
 /** The lowest score that gets a ticket: friction removed must beat blast radius by this much. */
@@ -126,13 +126,27 @@ export function toFile(findings: readonly Finding[], earlier: readonly Earlier[]
   return filing(decide(findings, earlier));
 }
 
-/** A candidate's ticket: its report card as the description, and where it came from. */
-export function candidateTicket(f: Finding, scan: { identifier: string; url: string }): { title: string; description: string } {
+/**
+ * The task a candidate's ticket is queued for: with auto-refactor on, implement builds it; off,
+ * explore puts its questions to Oscar on the ticket, and nothing is built until he says so.
+ */
+export function candidateTask(auto: boolean): "implement" | "explore" {
+  return auto ? "implement" : "explore";
+}
+
+/**
+ * A candidate's ticket: its report card as the description, what done means, since the card is the
+ * spec implement builds and review checks, and where it came from.
+ */
+export function candidateTicket(f: Finding, scan: { identifier: string; url: string }, auto: boolean): { title: string; description: string } {
   return {
     title: `Refactor: ${f.title}`,
     description:
-      `${f.card.trim()}\n\n---\n\nA candidate from the refactor scan [${scan.identifier}](${scan.url}), ` +
-      `scored ${score(f)} (friction removed ${f.friction}, blast radius ${f.blastRadius}). It waits for its grill; the decision is Oscar's.`,
+      `${f.card.trim()}\n\n### Done when\n\n` +
+      "The Fix is in place, the smells above are gone, and nothing behaves differently. A Deepening follow-up is context, not part of this ticket.\n\n" +
+      `---\n\nA candidate from the refactor scan [${scan.identifier}](${scan.url}), ` +
+      `scored ${score(f)} (friction removed ${f.friction}, blast radius ${f.blastRadius}).` +
+      (auto ? "" : " Nobody asked for this refactor: whether it's built, and how, is Oscar's call on this ticket."),
   };
 }
 
@@ -153,13 +167,14 @@ type Filed = { identifier: string; url: string };
 
 /**
  * The run's Linear report on the scan's ticket: what it found, each finding's score and fate with
- * the tickets filed (`filed`, in `filing`'s order), the HTML report when it was uploaded, then
+ * the tickets filed (`filed`, in `filing`'s order) and what they're queued for, the HTML report when it was uploaded, then
  * every finding folded.
  */
-export function scanReport(r: { decisions: readonly Decision[]; filed: readonly Filed[]; reportUrl: string | null; markdown: string }): string {
+export function scanReport(r: { decisions: readonly Decision[]; filed: readonly Filed[]; auto: boolean; reportUrl: string | null; markdown: string }): string {
   const order = filing(r.decisions);
   const count = plural(r.decisions.length, "finding");
-  const head = r.filed.length === 0 ? `Scanned: ${count}. No ticket filed.` : `Scanned: ${count}. Filed ${r.filed.length}, each queued for its grill.`;
+  const queued = r.auto ? "queued for `implement`" : "queued for `explore`, which asks Oscar on the ticket";
+  const head = r.filed.length === 0 ? `Scanned: ${count}. No ticket filed.` : `Scanned: ${count}. Filed ${r.filed.length}, each ${queued}.`;
   const list = r.decisions.map(({ finding: f, score: s, fate }) => {
     const ticket = fate.kind === "file" ? r.filed[order.indexOf(f)] : undefined;
     const note = ticket
