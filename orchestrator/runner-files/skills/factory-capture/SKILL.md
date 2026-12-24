@@ -11,7 +11,7 @@ Wait for the page to settle (no spinner, nothing still saving), then `browser_ta
 
 ## Video of a flow you drive in the Playwright browser
 
-Go to the state just before the first step, `browser_start_video` with `cursor: true`, so the viewer sees where each click lands, do the steps at a human pace with a subtitle on each (below), wait until the result is on screen, hold a second, then `browser_stop_video`. Keep it under a minute: only the steps that show the point. Then turn the `.webm` it wrote into the evidence file:
+Go to the state just before the first step, `browser_start_video` with `size: { width: 1440, height: 900 }`, the browser's viewport (left out, the video is shrunk to 800 px wide and small text blurs), and `cursor: true`, so the viewer sees where each click lands. Do the steps at a human pace with a subtitle on each (below), wait until the result is on screen, hold a second, then `browser_stop_video`. Keep it under a minute: only the steps that show the point. Then turn the `.webm` it wrote into the evidence file:
 
 ```sh
 ~/.claude/skills/factory-capture/scripts/finish-video <the .webm> <evidence dir>/<name>.mp4

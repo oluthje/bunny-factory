@@ -14,7 +14,7 @@ mkdir -p "$(dirname "$dest")"
 if [[ $src == *.mp4 && $(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$src") == h264 ]]; then
   [[ $(realpath "$src") == $(realpath -m "$dest") ]] || mv "$src" "$dest"
 else
-  ffmpeg -y -loglevel error -i "$src" -an -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p \
+  ffmpeg -y -loglevel error -i "$src" -an -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p \
     -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -movflags +faststart "$dest"
   rm -f "$src"
 fi

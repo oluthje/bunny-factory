@@ -20,7 +20,7 @@ case ${1:-} in
     setsid sleep infinity >"$STATE/fifo" </dev/null &
     echo $! >"$STATE/holder.pid"
     setsid ffmpeg -y -loglevel error -f x11grab -framerate 15 -video_size 1920x1080 -i "$display" \
-      -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p -movflags +faststart "$out" \
+      -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -movflags +faststart "$out" \
       <"$STATE/fifo" >"$STATE/ffmpeg.log" 2>&1 &
     echo $! >"$STATE/ffmpeg.pid"
     realpath "$out" >"$STATE/out"
