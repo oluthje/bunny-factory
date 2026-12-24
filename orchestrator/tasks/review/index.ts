@@ -31,7 +31,7 @@ import {
 } from "./review.ts";
 
 export const review: Task = {
-  skills: ["factory-rules", "factory-stack", "code-review"],
+  skills: ["factory-rules", "factory-stack", "factory-code-review"],
   docs: [],
   browser: false,
   stack: true,

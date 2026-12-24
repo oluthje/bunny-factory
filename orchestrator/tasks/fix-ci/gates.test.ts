@@ -40,7 +40,7 @@ describe("skipReviewFrom", () => {
     expect(skipReviewFrom({ bulkParent: false, labels: [], parentLabels: [BULK, SKIP_REVIEW_LABEL], implementTimedOut: false })).toBe("parent");
   });
 
-  it("reviews a ticket whose last implement run timed out, whatever the label: its code-review may not have run", () => {
+  it("reviews a ticket whose last implement run timed out, whatever the label: its factory-code-review may not have run", () => {
     expect(skipReviewFrom({ bulkParent: false, labels: [SKIP_REVIEW_LABEL], parentLabels: [], implementTimedOut: true })).toBeNull();
     expect(skipReviewFrom({ bulkParent: false, labels: [], parentLabels: [BULK, SKIP_REVIEW_LABEL], implementTimedOut: true })).toBeNull();
   });

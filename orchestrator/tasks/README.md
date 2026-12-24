@@ -37,18 +37,18 @@ Ends with: commits and a PR body. The factory pushes without force, opens a draf
 
 ```
 implement/prompt.md          one prompt for both modes: {{mode}}, {{start}} and {{feedback}} differ
-├── 1. factory-rules                headless decisions, time budget, origin/main as the fixed point, gaps
+├── 1. factory-rules                headless decisions, time budget, gaps
 ├── 2. factory-stack                the repos and the running Bunny stack: services, specs, login, runner gaps
 ├── 3. factory-capture              how to take screenshots and videos, and check them
 │   factory-evidence             steps 1–2: classify the change, capture the "before" on origin/main
 │                                   (an update checks out origin/main to capture it, then returns)
 ├── 4. implement                    the ticket as the spec; an update acts on the feedback on top of it;
-│   │                               its closing code-review is step 5
+│   │                               its closing code-review is step 5's skill instead
 │   └── tdd
 │       ├── tests.md, mocking.md
 │       └── codebase-design
 │           └── DEEPENING.md, DESIGN-IT-TWICE.md
-├── 5. code-review                  per changed repo, against origin/main; fixes what it agrees with, commits
+├── 5. factory-code-review          per changed repo, against origin/main; fixes what it agrees with, commits
 ├── 6. factory-evidence             steps 3–4: capture the "after" on reviewed code, the Evidence section
 ├── 7. pr                           the PR body for the whole PR, held to implement/pr-guide.md:
 │                                   plain opening, labels written out, ≤5 Decisions, Gaps, the rest
@@ -69,7 +69,7 @@ Starts from: the `oscar-factory:fix-ci` label, which an `implement` run that pus
 
 Ends with: CI green and the ticket handed to `review`, or a fix pushed and the ticket back on `fix-ci`. Before any runner, `prepare` waits for CI on every PR as `merge` does (`src/ci-wait.ts`: polls every 2 minutes for up to 28). Green hands the ticket to `oscar-factory:review` with no runner; still running when the wait runs out goes to Oscar. A sub-ticket's PR into its bulk branch has no CI, and goes straight to review.
 
-When Oscar's flag `oscar-factory:skip-review` is on the ticket, or on its parent (which covers every sub-ticket), the ticket goes to `oscar-factory:merge` instead of review, and the factory marks its PRs ready for review first, since merge refuses a draft (gates.ts `skipReviewFrom`). It works on any ticket: into main, merge still waits for CI and has its agent judge the PRs; into a bulk branch, the sub-ticket's PRs merge with only the orchestrator's checks, and the batch's review on the parent, then Oscar's, review them with the rest of the batch. A bulk parent's own PR into main is still reviewed: on a parent, the flag is for its sub-tickets. So is a ticket whose last `implement` run hit its time limit (`handOffTimedOut`, from the run's recorded exit code): its own `code-review` step, the only review a skip leaves, may not have run. The implement prompt's step 5 says which applies, so the agent knows whether a review run follows.
+When Oscar's flag `oscar-factory:skip-review` is on the ticket, or on its parent (which covers every sub-ticket), the ticket goes to `oscar-factory:merge` instead of review, and the factory marks its PRs ready for review first, since merge refuses a draft (gates.ts `skipReviewFrom`). It works on any ticket: into main, merge still waits for CI and has its agent judge the PRs; into a bulk branch, the sub-ticket's PRs merge with only the orchestrator's checks, and the batch's review on the parent, then Oscar's, review them with the rest of the batch. A bulk parent's own PR into main is still reviewed: on a parent, the flag is for its sub-tickets. So is a ticket whose last `implement` run hit its time limit (`handOffTimedOut`, from the run's recorded exit code): its own `factory-code-review` step, the only review a skip leaves, may not have run. The implement prompt's step 5 says which applies, so the agent knows whether a review run follows.
 
 On red, the agent gets each failed check with its log up to the last error (`logs.ts`; GitHub Actions jobs only, other checks give their summary). It reproduces the failure, checks whether `origin/<base>` fails the same way, fixes it in the ticket's code, and commits. The factory pushes without force, posts the fix on each PR, and hands the ticket back to `oscar-factory:fix-ci`, which waits for CI on the new head. Nothing committed, a timeout, or a failure the base has too waits on Oscar. Before any runner, a check that fails on the base's head as well stops for Oscar (gates.ts `alsoRedOnBase`), and so does red CI once 3 fix runs (`FIX_ROUNDS`) since the last `implement` run haven't made it green.
 
@@ -102,9 +102,11 @@ On a bulk parent it reviews the whole batch (`reviewsBatch`): the branch is the 
 review/prompt.md
 ├── 1. factory-rules
 ├── 2. factory-stack                for running specs
-├── 3. code-review                  per changed repo, against origin/main, with the ticket as the spec,
+├── 3. factory-code-review          per changed repo, against origin/main, with the ticket as the spec,
 │                                   read with the PR body's Decisions (the prompt carries the open PR's
 │                                   body as context, e.g. for a change Oscar asked for that departs from it)
+│                                   Standards, Spec and Bugs sub-agents, on what the branch introduced only;
+│                                   bugs are reported under Spec
 ├── 4. fix what it's sure of        one clear fix Oscar would plainly accept; the rest stay findings,
 │                                   product calls marked "Decision needed", each with its options
 ├── 5. the review                   fixed headings: Fixed / Standards / Spec verdicts (after its fixes),

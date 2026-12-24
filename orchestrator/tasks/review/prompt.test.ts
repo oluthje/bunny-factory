@@ -27,12 +27,16 @@ describe("review's prompt", () => {
     expect(render()).not.toContain("## The PR body");
   });
 
-  it("asks the review for code-review, the review path and the missing-rules section", () => {
+  it("asks the review for factory-code-review, the review path and the missing-rules section", () => {
     const prompt = render();
-    expect(prompt).toContain("`code-review`");
+    expect(prompt).toContain("`factory-code-review`");
     expect(prompt).toContain("`/home/daytona/artifacts/review.md`");
     expect(prompt).toContain("## Rules this review wanted and could not find");
     expect(prompt).toContain("The retro reads this list.");
+  });
+
+  it("keeps the review, its fixes and its verdicts to what the branch introduced", () => {
+    expect(render()).toContain("Only what the branch introduced is in scope");
   });
 
   it("asks the review for the verdict headings the factory parses", () => {

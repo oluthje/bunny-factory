@@ -28,7 +28,7 @@ export function alsoRedOnBase(failing: readonly string[], baseFailing: readonly 
  * Where `oscar-factory:skip-review` sends green CI straight to merge from, or null when the ticket
  * goes to review: the ticket's own label, or its parent's, which covers every sub-ticket. A bulk
  * parent's own PR into main is still reviewed: on the parent, the label is for its sub-tickets. So
- * is a ticket whose last implement run hit its time limit: its own `code-review` step, the only
+ * is a ticket whose last implement run hit its time limit: its own `factory-code-review` step, the only
  * review a skip leaves, may not have run.
  */
 export function skipReviewFrom(args: {
