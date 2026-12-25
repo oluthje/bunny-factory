@@ -9,11 +9,16 @@ import { EVIDENCE_DIR, RUN_DIR } from "./runner-paths.ts";
 
 /** Each task's folder: its prompt.md, extract.md and docs reach the runner. */
 export const TASKS_DIR = path.join(import.meta.dirname, "../tasks");
-/** What every run uploads whatever its task: the skills (only the task's own) and Claude Code's settings. */
+/** What every run uploads whatever its task: the skills (only the task's own), Claude Code's settings and ~/bunny's CLAUDE.md. */
 export const RUNNER_FILES_DIR = path.join(import.meta.dirname, "../runner-files");
 export const SKILLS_DIR = path.join(RUNNER_FILES_DIR, "skills");
 /** Claude Code's user settings for every run, uploaded to ~/.claude/settings.json. */
 export const SETTINGS_FILE = path.join(RUNNER_FILES_DIR, "settings.json");
+/**
+ * The `CLAUDE.md` of the folder every session starts in, uploaded to ~/bunny/CLAUDE.md. Claude Code
+ * loads only that folder's at the start, so this one imports the repos' own.
+ */
+export const BUNNY_CLAUDE_MD = path.join(RUNNER_FILES_DIR, "bunny-CLAUDE.md");
 
 /** Fills `{{name}}` placeholders; a placeholder with no value is a bug, so it throws. */
 export function renderTemplate(template: string, vars: Record<string, string>): string {
