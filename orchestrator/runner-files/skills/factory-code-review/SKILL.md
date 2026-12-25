@@ -37,7 +37,7 @@ Spawn all three in one message. They see none of this conversation, so give each
 
 ### Standards brief
 
-Add the list of standards files from step 2.
+Add the list of standards files from step 2, each to be read at the fixed point (`git show <fixed point>:<file>`): a rule added since the branch forked applies to it.
 
 > Read the standards files, then the diff. Report every place the diff breaks a documented standard, citing the file and the rule, and every smell below, naming it and quoting the hunk. A broken standard can be a hard violation; a smell is always a judgement call, so mark it as one. Where a documented standard endorses what a smell would flag, the standard wins. Skip what the repo's linters and type checker already enforce.
 >

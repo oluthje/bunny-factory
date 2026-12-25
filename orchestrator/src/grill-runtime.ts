@@ -25,7 +25,7 @@ import { grillStep, idleGrills, leftBehind } from "./grill-lifecycle.ts";
 import { health, sendMessage, type Connection, type Health } from "./grill-session.ts";
 import { FLUSH_MS, newStream, streamStep, type StreamEvent } from "./grill-stream.ts";
 import { describedTicket } from "./linear.ts";
-import { RUNNER_FILES_DIR, SETTINGS_FILE, SKILLS_DIR } from "./prompt.ts";
+import { BUNNY_CLAUDE_MD, RUNNER_FILES_DIR, SETTINGS_FILE, SKILLS_DIR } from "./prompt.ts";
 import { HOME } from "./runner-paths.ts";
 import { createGrillSandbox, deleteSandbox, getSandbox, previewLink, sh, startBackground, startGrillSandbox, stopGrillSandbox, upload } from "./sandbox.ts";
 import { appendStream, postBlocks, postMarkdown, postMessage, setStatus, startStream, startThread, stopStream, type Thread } from "./slack.ts";
@@ -288,7 +288,7 @@ function runnerEvent(grillId: string, kind: "runner started" | "runner exited"):
 
 /**
  * Puts the agent server on a runner that doesn't have it yet: the server and its packages, Claude
- * Code's settings (the ones every run gets), the skills, and the session's system prompt with the
+ * Code's settings and ~/bunny's CLAUDE.md (the ones every run gets), the skills, and the session's system prompt with the
  * ticket. A no-op on a runner that has them, so a start cut off half-way is finished by the next.
  */
 async function setUp(sb: Sandbox, grill: GrillRow): Promise<void> {
@@ -302,6 +302,7 @@ async function setUp(sb: Sandbox, grill: GrillRow): Promise<void> {
     await upload(sb, path.join(tmp, "server.tgz"), `${GRILL_DIR}/server.tgz`);
     await upload(sb, path.join(tmp, "skills.tgz"), `${GRILL_DIR}/skills.tgz`);
     await upload(sb, SETTINGS_FILE, `${HOME}/.claude/settings.json`);
+    await upload(sb, BUNNY_CLAUDE_MD, `${HOME}/bunny/CLAUDE.md`);
     await sh(
       sb,
       `set -euo pipefail

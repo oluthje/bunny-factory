@@ -5,7 +5,7 @@ description: Reference for the Bunny stack in a factory run: repos, services, sp
 
 ## Repos
 
-The Bunny repos are in `~/bunny`: `api` (Rails), `app` and `portal` (Vite), and `kong`. Each has its own `CLAUDE.md` / `AGENTS.md`; read it before changing that repo.
+The Bunny repos are in `~/bunny`: `api` (Rails), `app` and `portal` (Vite), and `kong`.
 
 `components`, `docs`, `docs-developer`, `skills-internal` and `integration-tests` are there too, checked out like the others, but nothing is running for them:
 

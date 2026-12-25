@@ -7,6 +7,10 @@
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
   },
   "model": "opus",
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "autoMemoryEnabled": false,
   "switchModelsOnFlag": false,
   "agentPushNotifEnabled": true,

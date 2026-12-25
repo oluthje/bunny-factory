@@ -190,12 +190,14 @@ It works on `origin/main` only (`branch: "none"`): every repo is detached, the t
 explore/prompt.md            Oscar's comments on the ticket, and the last findings if it was explored before
 ├── 1. factory-rules
 ├── 2. factory-stack
-├── 3–5. claims, evidence, map      each claim checked against the code (file:line, a reproduction, or a
-│                                   screenshot), the 2–3 places it touches, schema change, one- or two-way door
-├── 6. settle the design            decides what's reversible; the rest are open questions
-├── 7. the spec                     Behaviour / Approach / Interfaces and data / Tests / Out of scope / Done when
-├── 8. verdict                      easy-call: a spec and no open questions; anything else human-needed
-├── 9. the findings                 fixed headings: Verdict / Spec / Claims / Blast radius / Door / Open questions /
+├── 3–6. claims, docs, evidence, map
+│                                   each claim checked against the repo's CLAUDE.md and the docs it points at,
+│                                   then the code (file:line, a reproduction, or a screenshot); the 2–3 places
+│                                   it touches, schema change, one- or two-way door
+├── 7. settle the design            decides what's reversible; the rest are open questions
+├── 8. the spec                     Behaviour / Approach / Interfaces and data / Tests / Out of scope / Done when
+├── 9. verdict                      easy-call: a spec and no open questions; anything else human-needed
+├── 10. the findings                fixed headings: Verdict / Spec / Claims / Blast radius / Door / Open questions /
 │                                   Decisions (and Gaps); each open question has options and,
 │                                   whenever what the user sees differs, a side-by-side mockup
 └── Finish line                     findings written, no commits, clean git status

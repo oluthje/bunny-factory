@@ -1,6 +1,6 @@
 # What reaches the runner
 
-Each run gets its task's prompt (and extract prompt), its task's skills and Claude Code's settings, nothing else. Changing any of them needs no snapshot rebuild.
+Each run gets its task's prompt (and extract prompt), its task's skills, Claude Code's settings and `~/bunny`'s `CLAUDE.md`, nothing else. Changing any of them needs no snapshot rebuild.
 
 A task may add input files too big for its prompt (`Prepared.inputs`): `qa`, `qa-plan` and `hunt` get the known defects as `~/run/known-defects.md`, with an index in `qa-plan`'s prompt.
 
@@ -10,13 +10,14 @@ The prompt's Linear uploads come along too: a mockup in the ticket or a screensh
 runner-files/
 ├── skills/<skill>/ the skills runs upload to ~/.claude/skills/; which ones each task gets is its `skills` in tasks/<task>/index.ts
 ├── settings.json   Claude Code's user settings, uploaded to ~/.claude/settings.json for every task
+├── bunny-CLAUDE.md uploaded to ~/bunny/CLAUDE.md for every task: imports the api's and the app's CLAUDE.md
 └── grill-server/   the agent server a grill's runner runs: not for runs
 tasks/<task>/
 ├── prompt.md       the run's one entry point
 └── extract.md      the structured pass's prompt, when the task has one
 ```
 
-A grill's runner gets something else: `grill-server/`, the agent server that holds the grill's session (`src/grill-runtime.ts` uploads it and runs `npm ci` there on the runner's first start), with the same `settings.json` and the grill's skills: `factory-stack`, `grill-visual` with the `grilling` skill it calls, and `to-spec` and `to-tickets` for the approve sequence (`GRILL_SKILLS` in `src/grill.ts`). A grill has no task prompt: its session's system prompt (`grillSystemPrompt`) names each of them, has `grill-visual` read by path, and overrides its local-only parts (`GRILLING` in `src/grill-rounds.ts`). `to-spec` and `to-tickets` are read by path too, each when the orchestrator sends its step of the approve sequence, and that message overrides what differs on a runner (`toSpecMessage` and `toTicketsMessage` in `src/grill-decision.ts`). Its `turn.mjs` is pure and tested from `test/grill-server.test.ts`; it is plain JavaScript because the runner's Node (20) runs it as it is. See [docs/services.md](../../docs/services.md#grills).
+A grill's runner gets something else: `grill-server/`, the agent server that holds the grill's session (`src/grill-runtime.ts` uploads it and runs `npm ci` there on the runner's first start), with the same `settings.json` and `bunny-CLAUDE.md`, and the grill's skills: `factory-stack`, `grill-visual` with the `grilling` skill it calls, and `to-spec` and `to-tickets` for the approve sequence (`GRILL_SKILLS` in `src/grill.ts`). A grill has no task prompt: its session's system prompt (`grillSystemPrompt`) names each of them, has `grill-visual` read by path, and overrides its local-only parts (`GRILLING` in `src/grill-rounds.ts`). `to-spec` and `to-tickets` are read by path too, each when the orchestrator sends its step of the approve sequence, and that message overrides what differs on a runner (`toSpecMessage` and `toTicketsMessage` in `src/grill-decision.ts`). Its `turn.mjs` is pure and tested from `test/grill-server.test.ts`; it is plain JavaScript because the runner's Node (20) runs it as it is. See [docs/services.md](../../docs/services.md#grills).
 
 Everything else in `tasks/<task>/` is orchestrator code, and stays on the orchestrator. The tasks, and each prompt's tree, are in [../tasks/README.md](../tasks/README.md).
 
@@ -24,6 +25,8 @@ Everything else in `tasks/<task>/` is orchestrator code, and stays on the orches
 - `DISABLE_AUTOUPDATER`: the snapshot pins Claude Code's version; a run doesn't update itself.
 - `BASH_DEFAULT_TIMEOUT_MS` (10 min) and `BASH_MAX_TIMEOUT_MS` (30 min): spec runs outlast the 2-minute default.
 - `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`: every sub-agent (forks too) and Bash command blocks the turn that started it. Parallel sub-agents still run side by side when spawned in one message. In `-p` mode a turn that ends while background work runs can end the session: the CLI stops that work 10 minutes after the last turn and exits, and the run's uncommitted work is lost.
+
+`bunny-CLAUDE.md` is there because a session starts in `~/bunny`, and Claude Code loads only that folder's `CLAUDE.md` at the start, not the repos' below it. It imports the two repos most tickets change, and points at the rest.
 
 Permissions stay on the command line (`--dangerously-skip-permissions` in `src/functions/run-ticket.ts`), and the Playwright MCP server stays in `--mcp-config`, passed only to tasks with `browser: true`: Claude Code doesn't read MCP servers from `settings.json`.
 
