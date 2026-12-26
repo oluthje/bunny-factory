@@ -21,6 +21,13 @@ describe("implement's prompt", () => {
     expect(render()).toMatch(/^5\. `factory-code-review`/m);
   });
 
+  it("asks for a PR body per changed repo, and a note when there's no PR", () => {
+    const prompt = render();
+    expect(prompt).toContain("`/home/daytona/artifacts/pr-body-<repo>.md`");
+    expect(prompt).toContain("write one PR body for each repo where");
+    expect(prompt).toContain("say what happened in `/home/daytona/artifacts/pr-body.md`");
+  });
+
   it("renders create mode with no feedback section", () => {
     const prompt = render();
     expect(prompt).toContain("in **create** mode");
