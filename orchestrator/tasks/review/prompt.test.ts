@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { renderPrompt } from "../../test/fixtures.ts";
-import { promptVars } from "./prompt.ts";
+import { promptVars, type RepoPrBody } from "./prompt.ts";
 
-const render = (prBody: string | null = null) => renderPrompt("review", promptVars(prBody));
+const render = (prBodies: RepoPrBody[] = []) => renderPrompt("review", promptVars(prBodies));
 
 describe("review's prompt", () => {
   it("renders with no placeholder left, on the ticket's branch", () => {
@@ -18,13 +18,18 @@ describe("review's prompt", () => {
     expect(prompt).toContain("no push");
   });
 
-  it("gives review the PR body as context, without the factory's marker, and the ticket as the spec", () => {
-    const prompt = render("## Decisions\n\n- Kept the old endpoint: Oscar asked.\n\n<!-- oscar-factory -->");
-    expect(prompt).toContain("## The PR body\n\nContext, not the spec");
-    expect(prompt).toContain("- Kept the old endpoint: Oscar asked.");
+  it("gives review every repo's PR body as context, without the factory's marker, and the ticket as the spec", () => {
+    const prompt = render([
+      { repo: "api", body: "## Decisions\n\n- Kept the old endpoint: Oscar asked.\n\n<!-- oscar-factory -->" },
+      { repo: "app", body: "## Decisions\n\n- Hid the button.\n\n<!-- oscar-factory -->" },
+    ]);
+    expect(prompt).toContain("## The PR bodies\n\nContext, not the spec");
+    expect(prompt).toContain('<pr-body repo="api">\n## Decisions\n\n- Kept the old endpoint: Oscar asked.\n</pr-body>');
+    expect(prompt).toContain('<pr-body repo="app">\n## Decisions\n\n- Hid the button.\n</pr-body>');
     expect(prompt).not.toContain("<!-- oscar-factory -->");
-    expect(prompt).toContain("the spec is the ticket above, read with the PR body's Decisions");
-    expect(render()).not.toContain("## The PR body");
+    expect(prompt).toContain("the spec is the ticket above, read with the PR bodies' Decisions");
+    expect(render()).not.toContain("## The PR bodies");
+    expect(render([{ repo: "api", body: "<!-- oscar-factory -->" }])).not.toContain("## The PR bodies");
   });
 
   it("asks the review for factory-code-review, the review path and the missing-rules section", () => {
@@ -53,7 +58,7 @@ describe("review's prompt on a bulk parent", () => {
   ];
 
   it("adds the batch: the parent as the spec, the sub-tickets checked against it and each other", () => {
-    const prompt = renderPrompt("review", promptVars(null, batch));
+    const prompt = renderPrompt("review", promptVars([], batch));
     expect(prompt).toContain("## The batch");
     expect(prompt).toContain("The parent ticket above is the spec");
     expect(prompt).toContain("the sub-tickets against each other");

@@ -48,11 +48,13 @@ export const review: Task = {
 async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, heads, openPrs }: RunContext): Promise<Prepared> {
   // The task's `branch: "required"` means at least one repo has it.
   const repos = Object.keys(heads) as [string, ...string[]];
-  const openUrls = Object.values(openPrs);
+  const openRepos = Object.entries(openPrs);
 
-  // The review's context: the PR body, with the implementer's Decisions. Every repo's PR has the
-  // same body, so the first open one will do.
-  const reviewedPrBody = openUrls.length > 0 ? await step.run("fetch-pr-body", () => getPrBody(openUrls[0]!)) : null;
+  // The review's context: every open PR's body, with the implementer's Decisions. Each covers only
+  // its own repo. The step has a new id: it returned the first PR's body alone (coding standards, rule 9).
+  const prBodies = openRepos.length > 0
+    ? await step.run("fetch-pr-bodies", () => Promise.all(openRepos.map(async ([repo, url]) => ({ repo, body: await getPrBody(url) }))))
+    : [];
 
   // On a bulk parent the branch is the whole batch: its sub-tickets are the rest of the spec.
   const bulkParent = isBulkBranch(branch);
@@ -63,7 +65,7 @@ async function prepare({ step, runId, ticket, branch, base, timeLimitMinutes, he
     : null;
 
   return {
-    vars: promptVars(reviewedPrBody, batch),
+    vars: promptVars(prBodies, batch),
     outputs: { review: REVIEW },
     inputs: {},
     followUp: null,

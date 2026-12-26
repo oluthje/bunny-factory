@@ -33,7 +33,7 @@ Starts from: the `oscar-factory:implement` label. The factory picks one of two m
 - **create** when the ticket's branch isn't on GitHub yet: it branches from `main`.
 - **update** when it is: it builds on the branch and acts on Oscar's feedback, with the ticket, and its explore spec if it has one, still the spec. The feedback is Oscar's unresolved review threads where Oscar has the last word, plus Oscar's PR comments and ticket comments, plus, when a `review` run queued this one, the findings it handed back (`review/findings.ts`, read from its `review findings` ticket comment). Where an item contradicts the ticket, the agent follows the item and records the conflict as a decision.
 
-Ends with: commits and a PR body. The factory pushes without force, opens a draft PR per newly changed repo, and replaces the body of the open ones. A repo whose branch ends with no diff from its base gets no PR (an update that reverted an earlier attempt leaves one). On an update it also posts a reply on each thread. If the run left a diff in a repo, the ticket's label becomes `oscar-factory:fix-ci`, which waits for CI before review.
+Ends with: commits and a PR body per changed repo, each about its own repo only. The factory pushes without force, opens a draft PR per newly changed repo, replaces the body of the open ones, and links the ticket's PRs to each other. A repo whose branch ends with no diff from its base gets no PR (an update that reverted an earlier attempt leaves one). On an update it also posts a reply on each thread. If the run left a diff in a repo, the ticket's label becomes `oscar-factory:fix-ci`, which waits for CI before review.
 
 ```
 implement/prompt.md          one prompt for both modes: {{mode}}, {{start}} and {{feedback}} differ
@@ -50,11 +50,12 @@ implement/prompt.md          one prompt for both modes: {{mode}}, {{start}} and 
 │           └── DEEPENING.md, DESIGN-IT-TWICE.md
 ├── 5. factory-code-review          per changed repo, against origin/main; fixes what it agrees with, commits
 ├── 6. factory-evidence             steps 3–4: capture the "after" on reviewed code, the Evidence section
-├── 7. pr                           the PR body for the whole PR, held to implement/pr-guide.md:
-│                                   plain opening, labels written out, ≤5 Decisions, Gaps, the rest
-│                                   in collapsed Run notes, the Evidence section as step 6 wrote it
+├── 7. pr                           a PR body per changed repo, for the whole PR there, held to
+│                                   implement/pr-guide.md: only that repo's changes, plain
+│                                   opening, labels written out, ≤5 Decisions, Gaps, the rest in
+│                                   collapsed Run notes, its part of the Evidence step 6 wrote
 └── Finish line                     commits with the ticket prefix, history only gains commits, clean git
-                                    status, the PR body written
+                                    status, a PR body written per changed repo
 
 implement/extract.md          update only, and only with review threads: not called by the agent. The
                                     factory resumes the session with it after the run, under `claude
@@ -103,8 +104,8 @@ review/prompt.md
 ├── 1. factory-rules
 ├── 2. factory-stack                for running specs
 ├── 3. factory-code-review          per changed repo, against origin/main, with the ticket as the spec,
-│                                   read with the PR body's Decisions (the prompt carries the open PR's
-│                                   body as context, e.g. for a change Oscar asked for that departs from it)
+│                                   read with the PR bodies' Decisions (the prompt carries every open
+│                                   PR's body as context, e.g. for a change Oscar asked for that departs from it)
 │                                   Standards, Spec and Bugs sub-agents, on what the branch introduced only;
 │                                   bugs are reported under Spec
 ├── 4. fix what it's sure of        one clear fix Oscar would plainly accept; the rest stay findings,

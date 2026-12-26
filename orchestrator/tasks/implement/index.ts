@@ -2,7 +2,8 @@
 // a bulk branch) and opens draft PRs into it;
 // with one, it builds on the branch with Oscar's feedback and replies on Oscar's review threads,
 // and with the findings a review handed back when that review queued the run (tasks/review/findings.ts).
-// It reviews and fixes its own work with `factory-code-review`, and ends with commits and a PR body.
+// It reviews and fixes its own work with `factory-code-review`, and ends with commits and a PR body per
+// changed repo.
 // The tree of its prompt is in tasks/README.md.
 import { isBulkBranch } from "../../src/bulk.ts";
 import { config } from "../../src/config.ts";
@@ -17,8 +18,8 @@ import { handedOffBy } from "../../src/transitions.ts";
 import { skipReviewFrom } from "../fix-ci/gates.ts";
 import { latestReviewFindings } from "../review/findings.ts";
 import { renderFeedback } from "./feedback.ts";
-import { prBody, prTitle } from "./pr.ts";
-import { PR_BODY, promptVars, renderSpec, renderThread } from "./prompt.ts";
+import { allBodies, bodyFor, prBody, prTitle } from "./pr.ts";
+import { NO_PR_NOTE, prBodyPath, promptVars, renderSpec, renderThread } from "./prompt.ts";
 import { parseThreadReplies, replyBody, replyRetryPrompt, threadRepliesJsonSchema } from "./replies.ts";
 
 export const implement: Task = {
@@ -84,7 +85,8 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
 
   return {
     vars: promptVars({ feedback: feedback?.markdown ?? null, thread, base, skipReview }),
-    outputs: { prBody: PR_BODY },
+    // A PR body per repo, by repo, and the note for a run that leaves none changed (pr.ts `AgentBodies`).
+    outputs: { ...Object.fromEntries(config.repos.map((repo) => [repo, prBodyPath(repo)])), prBody: NO_PR_NOTE },
     inputs: {},
     followUp: null,
     // One reply per review thread the update was given.
@@ -98,28 +100,38 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
         : null,
 
     conclude: async ({ files, structured, passError, timedOut, pushed, commits }: Outcome) => {
-      // Evidence to Linear: inline on the ticket, linked from the PR (GitHub can't show it inline).
-      const evidence = await step.run("publish-evidence", () => publishEvidence(localDir, files.prBody!));
-      const agentBody = linkEvidence(files.prBody!, evidence.urls);
+      // Evidence to Linear: every repo's inline on the ticket, and each PR's own linked from it (GitHub
+      // can't show it inline).
+      const evidence = await step.run("publish-evidence", () => publishEvidence(localDir, allBodies(files)));
 
       // PRs: a draft for each repo the run pushed to that has none, and the body replaced on the open
-      // ones. A pushed branch with no diff from the base gets no PR: an update that reverted an earlier
-      // attempt leaves one. The step has a new id: its return gained `empty` (coding standards, rule 9).
+      // ones the agent wrote one for. Then, with every PR's URL known, each links the others. A pushed
+      // branch with no diff from the base gets no PR: an update that reverted an earlier attempt leaves
+      // one. The step has a new id: its return gained `empty` (coding standards, rule 9).
       const prs = await step.run("open-or-update-prs-with-diff", async () => {
         const opened: string[] = [];
         const updated: string[] = [];
         const empty: string[] = [];
-        const body = prBody(ticket, agentBody, runId);
+        const urls: Record<string, string> = {};
+        const body = (repo: string, others: string[]) => prBody(ticket, linkEvidence(bodyFor(files, repo), evidence.urls), runId, others);
         for (const repo of config.repos) {
           const open = openPrs[repo];
           if (open) {
-            if (files.prBody!.trim()) await setPrBody(open, body);
+            urls[repo] = open;
             updated.push(open);
           } else if (pushed.includes(repo)) {
             // The host's mirror, which the push updated.
             if (!(await branchDiff(repo, branch, base)).trim()) empty.push(repo);
-            else opened.push(await openOrFindPr(repo, branch, prTitle(ticket), body, base));
+            else {
+              urls[repo] = await openOrFindPr(repo, branch, prTitle(ticket), body(repo, []), base);
+              opened.push(urls[repo]);
+            }
           }
+        }
+        for (const [repo, url] of Object.entries(urls)) {
+          const others = Object.values(urls).filter((u) => u !== url);
+          // An open PR keeps its body when the agent wrote none; a new one already has its own.
+          if (openPrs[repo] ? bodyFor(files, repo) : others.length) await setPrBody(url, body(repo, others));
         }
         return { opened, updated, empty };
       });
@@ -153,8 +165,8 @@ async function prepare({ step, runId, ticket, branch, base, localDir, timeLimitM
               ? `Timed out after ${timeLimitMinutes} minutes with no commits.`
               : "Finished without committing any changes."
             : null,
-          // With PRs, the body lives there; without, it explains what happened.
-          prUrls.length > 0 ? null : agentBody.trim(),
+          // With PRs, the bodies live there; without, what the agent wrote explains what happened.
+          prUrls.length > 0 ? null : linkEvidence(allBodies(files), evidence.urls),
           evidence.linearMarkdown,
         ].filter((l): l is string => Boolean(l));
         // New commits always get a review, whether they opened the PR or updated it, once CI is green:

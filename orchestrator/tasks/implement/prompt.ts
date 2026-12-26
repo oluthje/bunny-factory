@@ -1,15 +1,17 @@
 // implement's placeholders in prompt.md: create or update mode, an update's feedback, the ticket's
-// thread (any explore spec, and on a create Oscar's comments), and where to write the PR body.
+// thread (any explore spec, and on a create Oscar's comments), and where to write the PR bodies.
 // Pure: no I/O, so it is unit-tested in prompt.test.ts.
 import { dated, type TicketComment } from "../../src/comments.ts";
 import { artifact } from "../../src/runner-paths.ts";
 import { findingsBlock, findingsText, hasSpec, isOscars, latestFindings } from "../explore/findings.ts";
 
-/** Where the agent writes the PR body. */
-export const PR_BODY = artifact("pr-body.md");
+/** Where the agent writes a repo's PR body. */
+export const prBodyPath = (repo: string) => artifact(`pr-body-${repo}.md`);
+/** Where the agent says what happened when the run leaves no repo changed, so there is no PR. */
+export const NO_PR_NOTE = artifact("pr-body.md");
 
 const SPEC_INTRO =
-  "Written by an explore run that checked the ticket against the code. The ticket is built when the spec's Behaviour holds and every Done when item passes. An open question Oscar hasn't answered takes its recommended option, which the spec already assumes. The Approach predates the code: where the code proves it wrong, keep the Behaviour, change the Approach, and record a decision. Carry each decision marked **Beyond the ticket:** into the PR body as asked for by the explore spec: the review run sees only the ticket and the PR body.";
+  "Written by an explore run that checked the ticket against the code. The ticket is built when the spec's Behaviour holds and every Done when item passes. An open question Oscar hasn't answered takes its recommended option, which the spec already assumes. The Approach predates the code: where the code proves it wrong, keep the Behaviour, change the Approach, and record a decision. Carry each decision marked **Beyond the ticket:** into the PR body of the repo it changes, as asked for by the explore spec: the review run sees only the ticket and the PR bodies.";
 
 const FINDINGS_INTRO =
   "Context, not the spec: what an explore run found when it checked this ticket against the code. Start from its evidence and blast radius instead of rediscovering them.";
@@ -78,7 +80,8 @@ export function promptVars(args: { feedback: string | null; thread: string; base
   const { feedback, thread, base, skipReview } = args;
   return {
     reviewNext: reviewNext(skipReview),
-    prBodyPath: PR_BODY,
+    prBodyPath: prBodyPath("<repo>"),
+    noPrNote: NO_PR_NOTE,
     thread,
     mode: feedback !== null ? "update" : "create",
     start:
